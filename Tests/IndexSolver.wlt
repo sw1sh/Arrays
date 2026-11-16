@@ -139,6 +139,19 @@ VerificationTest[
     TestID -> "indexsolver-symbolic-extent-is-an-axis-size"
 ]
 
+(* A formal symbol lives in the System context beside None and All, and it is
+   an extent where they are not: it is the System symbol made to stand for an
+   unknown. *)
+VerificationTest[
+    {
+        ArrayIndexPlan["ij,jk->ik", {ArraySymbol["A", {2, \[FormalD]}], ArraySymbol["B", {\[FormalD], 3}]}]["AxisSizes"],
+        MatchQ[ArrayIndexPlan["ij->ji", {ArraySymbol["A", {2, None}]}], _ArrayIndexPlan]
+    },
+    {<|"i" -> 2, "j" -> \[FormalD], "k" -> 3|>, True},
+    {ArrayIndexPlan::dimension},
+    TestID -> "indexsolver-formal-symbol-is-an-extent-and-none-is-not"
+]
+
 (* A symbolic extent agrees only with itself, under "DimensionMismatch" -> "Pad"
    as well, since padding needs integer sizes. *)
 VerificationTest[

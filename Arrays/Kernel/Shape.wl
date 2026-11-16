@@ -97,9 +97,11 @@ ArrayDimensions[Inactive[SymbolicOnesArray | SymbolicZerosArray][dims_List, ___]
 (* An extent is a positive integer or a SYMBOLIC extent: an expression with no
    numeric value, built from symbols and integers by Times, Plus and Power, such
    as the n of ArraySymbol["A", {n, k}], which the symbolic tier carries as it
-   is.  A symbol of the System context other than those three heads is no
-   extent, so None, All, Indeterminate or Infinity in a dimension list is not
-   read as one. *)
+   is.  A symbol of the System context is no extent, so None, All, Indeterminate
+   or Infinity in a dimension list is not read as one - except the three heads
+   and the formal symbols, \[FormalD] and its kin, which live in that context
+   too and are the ones made to stand for an unknown: Protected, they never take
+   a value, and a network built from a hypergraph sizes its leaves with them. *)
 
 arrayExtentQ[d_Integer] := Positive[d]
 
@@ -109,9 +111,11 @@ arrayExtentQ[d_] := And[
     FreeQ[d, _Real | _Complex | _Rational | _String],
     AllTrue[
         Cases[d, _Symbol, {0, Infinity}, Heads -> True],
-        Function[s, Context[s] =!= "System`" || MemberQ[{Times, Plus, Power}, s]]
+        Function[s, Context[s] =!= "System`" || MemberQ[{Times, Plus, Power}, s] || formalSymbolQ[s]]
     ]
 ]
+
+formalSymbolQ[s_Symbol] := StringStartsQ[ToString[s, InputForm, CharacterEncoding -> "PrintableASCII"], "\\[Formal"]
 
 (* The two containers that carry the bulk of the traffic answer from Dimensions
    directly, two orders of magnitude cheaper than the message-trapping probe

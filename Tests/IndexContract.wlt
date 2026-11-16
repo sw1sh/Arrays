@@ -1195,6 +1195,23 @@ VerificationTest[
     TestID -> "indexcontract-symbolic-extent-deltas-stay-inert"
 ]
 
+(* The leaves of a network built from a hypergraph are sized by formal
+   symbols, which are extents like any other. *)
+VerificationTest[
+    With[{tree = ArrayIndexContract["x1 x2, x2 x3 -> x1 x3",
+            {ArraySymbol["A", {\[FormalD], \[FormalD]}], ArraySymbol["B", {\[FormalD], \[FormalD]}]}, "Inactive" -> True]},
+        {tree, ArrayDimensions[tree]}
+    ],
+    {
+        Inactive[ArrayContract][
+            Inactive[TensorProduct][ArraySymbol["A", {\[FormalD], \[FormalD]}], ArraySymbol["B", {\[FormalD], \[FormalD]}]],
+            {{2, 3}}
+        ],
+        {\[FormalD], \[FormalD]}
+    },
+    TestID -> "indexcontract-formal-symbol-extents"
+]
+
 (* A plan solved over symbolic operands carries their extents and executes
    against them. *)
 VerificationTest[

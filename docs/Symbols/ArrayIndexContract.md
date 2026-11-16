@@ -23,7 +23,8 @@ RelatedTutorials: [IndexNotation]
 - *desc* is a descriptor in the classic einsum dialect (`"ij,jk->ik"`), in the einx identifier dialect (`"b s d, d e -> b s e"`), or in the Wolfram list-of-shapes dialect (`{{i_, j_}, {j_, k_}} :> {{i, k}}`); [ArrayIndexPattern]() compiles it and owns the tokenizing rules, the axis spellings and the target spelling.
 - A prepared [ArrayIndexPattern]() stands in the descriptor position as a prepared [ArrayIndexPlan]() does, its sizes solved against the operands rather than carried; either object is taken apart rather than compiled again, which is the compile-once path.
 - An axis on the output is carried; an axis absent from the output is summed over every slot carrying it.
-- By occurrence count: one occurrence sums that slot, two are an ordinary contraction, three and more are an axis shared by three operands, and an axis repeated within one input shape and absent from the output is self-contracted, which is the trace.
+- By occurrence count: one occurrence sums that slot, two are an ordinary contraction, and three and more are an axis shared by three operands. An axis repeated within one input shape is read off that operand's diagonal over the repeated slots: absent from the output and occurring nowhere else it is self-contracted, which is the trace; absent from the output and occurring elsewhere too, the diagonal is summed with those other slots; kept on the output, it is the diagonal itself, as einsum reads `ii->i`. A diagonal the output repeats as well is declined with an `ArrayIndexPlan::diagonal` message.
+- A dimension is a positive integer or a symbolic extent, such as the `n` of `ArraySymbol["A", {n, k}]`, which an axis takes as its size and the inert result carries. The occurrences of an axis agree when their extents are identical; a symbolic extent against a different one, or against an integer, is declined with an `ArrayIndexPlan::extents` message, under `"DimensionMismatch" -> "Pad"` as well, and a composite over a symbolic extent with an `ArrayIndexPlan::symbolic` message.
 - An axis the output carries that two or more operands supply is a batch index, which is what makes a batch matrix product, a Hadamard product and a column scaling ordinary descriptors. It is a delta among the operands of the contraction, one slot tied to each occurrence and one left free to carry the axis to the output, and [ArrayContract]() contracts it block by block, at the cost of the result rather than of the operands' outer product.
 - With no output shape written the output is the axes occurring exactly once, in first-occurrence order rather than sorted; [ArrayIndexPattern]() owns the `"DefaultOutput"` rule and the difference between an empty output side and a missing one.
 - The steps keep the container they are handed: a [SparseArray]() and a packed array come back as themselves whatever steps the descriptor emits, a batch index included.
@@ -147,6 +148,36 @@ ArrayIndexContract["ij,jk", {{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}]
 
 <!-- => {{19, 22}, {43, 50}} -->
 
+---
+
+An axis repeated within one input shape and kept on the output is read off that operand's diagonal:
+
+```wl
+ArrayIndexContract["ii->i", {{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}}]
+```
+
+<!-- => {1, 5, 9} -->
+
+---
+
+The repeated slots may be any number and anywhere in the shape, beside other kept axes:
+
+```wl
+ArrayIndexContract["ijij->ij", {ArrayReshape[Range[16], {2, 2, 2, 2}]}]
+```
+
+<!-- => {{1, 6}, {11, 16}} -->
+
+---
+
+Dropped from the output, the repeat is summed over that diagonal together with every other slot carrying the axis, here the second operand's:
+
+```wl
+ArrayIndexContract["iij,i->j", {ArrayReshape[Range[8], {2, 2, 2}], {1, 10}}]
+```
+
+<!-- => {71, 82} -->
+
 ### Batch indices
 
 Two axes carried by both operands and by the output make the elementwise product:
@@ -212,6 +243,24 @@ ArrayIndexContract["bij,bjk->bik", {ArraySymbol["A", {2, 2, 3}], ArraySymbol["B"
 ```
 
 <!-- => Inactive[TensorContract][Inactive[TensorProduct][SymbolicDeltaProductArray[{2, 2, 2}, {{1, 2, 3}}], ArraySymbol["A", {2, 2, 3}], ArraySymbol["B", {2, 3, 4}]], {{1, 4}, {2, 7}, {6, 8}}] -->
+
+---
+
+An operand's dimensions may be symbolic extents, which an axis takes as its size wherever the operands agree on them exactly:
+
+```wl
+symtree = ArrayIndexContract["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {k, p}]}]
+```
+
+<!-- => TensorContract[Inactive[TensorProduct][ArraySymbol["A", {n, k}], ArraySymbol["B", {k, p}]], {{2, 3}}] -->
+
+The result carries them as its dimensions:
+
+```wl
+ArrayDimensions[symtree]
+```
+
+<!-- => {n, p} -->
 
 ---
 
@@ -542,23 +591,33 @@ ArrayIndexPlan["ij,jk->ik", {{2, 2}, {2, 2}}]["OutputDimensions"]
 
 ## Possible Issues
 
-An axis repeated within one input shape and kept on the output names a diagonal, which has no lowering here:
+`EinsteinSummation` reads `"ii->i"` as the row sums, deleting one `i` and contracting what is left; here, as in einsum, it is the diagonal:
 
 ```wl
 ArrayIndexContract["ii->i", {{{1, 2}, {3, 4}}}]
 ```
 
-<!-- => ArrayIndexPlan::diagonal message, then ArrayIndexContract["ii->i", {{{1, 2}, {3, 4}}}] unevaluated -->
+<!-- => {1, 4} -->
 
 ---
 
-A repeated axis takes exactly two occurrences, so three in one operand is declined:
+A diagonal the output repeats as well would read as both a diagonal and a tensor power, and is declined under `"IndexMultiplicity" -> True` too:
 
 ```wl
-ArrayIndexContract["iii->", {ArrayReshape[Range[8], {2, 2, 2}]}]
+ArrayIndexContract["ii->ii", {{{1, 2}, {3, 4}}}, "IndexMultiplicity" -> True]
 ```
 
-<!-- => ArrayIndexPlan::occurrences message, then ArrayIndexContract["iii->", {{{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}}] unevaluated -->
+<!-- => ArrayIndexPlan::diagonal message, then ArrayIndexContract["ii->ii", {{{1, 2}, {3, 4}}}, "IndexMultiplicity" -> True] unevaluated -->
+
+---
+
+A symbolic extent agrees only with itself, so two different ones on one axis are declined:
+
+```wl
+ArrayIndexContract["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {q, p}]}]
+```
+
+<!-- => ArrayIndexPlan::extents message, then ArrayIndexContract["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {q, p}]}] unevaluated -->
 
 ---
 

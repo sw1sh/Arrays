@@ -5,6 +5,8 @@ PackageExport[ArrayRank]
 PackageExport[ZeroArrayQ]
 PackageExport[ArrayNumericQ]
 PackageExport[ArrayNumberQ]
+
+PackageScope[arrayExtentQ]
 PackageExport[ArrayAllZeroQ]
 
 PackageScope[squareMatrixQ]
@@ -80,6 +82,36 @@ assumptionDomain[s_Symbol] := FirstCase[
    lists that make TensorDimensions emit TensorDimensions::rect and return a
    wrong shape, gives {} without leaking messages. *)
 ArrayDimensions[t_] := Quiet[Check[Replace[TensorDimensions[t], Except[_List] :> {}], {}]]
+
+(* An INACTIVE member of the Symbolic*Array family reads its dimensions off its
+   arguments and never reaches the probe above: TensorDimensions on one does not
+   come back - the Wolfram 15.0 kernel exits - and an index plan writes its
+   deltas inactive, so a caller walking a plan's expression meets them. *)
+
+ArrayDimensions[Inactive[SymbolicDeltaProductArray][dims_List, ___]] := dims
+
+ArrayDimensions[Inactive[SymbolicIdentityArray][dims_List, ___]] := Join[dims, dims]
+
+ArrayDimensions[Inactive[SymbolicOnesArray | SymbolicZerosArray][dims_List, ___]] := dims
+
+(* An extent is a positive integer or a SYMBOLIC extent: an expression with no
+   numeric value, built from symbols and integers by Times, Plus and Power, such
+   as the n of ArraySymbol["A", {n, k}], which the symbolic tier carries as it
+   is.  A symbol of the System context other than those three heads is no
+   extent, so None, All, Indeterminate or Infinity in a dimension list is not
+   read as one. *)
+
+arrayExtentQ[d_Integer] := Positive[d]
+
+arrayExtentQ[d_] := And[
+    ! NumericQ[d],
+    MatchQ[d, _Symbol | _Times | _Plus | _Power],
+    FreeQ[d, _Real | _Complex | _Rational | _String],
+    AllTrue[
+        Cases[d, _Symbol, {0, Infinity}, Heads -> True],
+        Function[s, Context[s] =!= "System`" || MemberQ[{Times, Plus, Power}, s]]
+    ]
+]
 
 (* The two containers that carry the bulk of the traffic answer from Dimensions
    directly, two orders of magnitude cheaper than the message-trapping probe

@@ -121,14 +121,60 @@ VerificationTest[
     TestID -> "indexsolver-rank-mismatch"
 ]
 
-(* A dimension is checked to be a positive integer before it takes part in
-   anything: Mod[n, 3] =!= 0 is True for a symbolic n, so every divisibility and
-   equality test downstream would report a mismatch that is not there. *)
+(* A dimension is checked to be an extent before it takes part in anything: a
+   positive integer, or a symbolic extent, which equality reads and which an axis
+   takes as its size.  Anything else is refused, since Mod[x, 3] =!= 0 is True
+   for any x that is not a number and every divisibility test downstream would
+   report a mismatch that is not there. *)
 VerificationTest[
-    MatchQ[ArrayIndexPlan["ij->ji", {ArraySymbol["A", {2, solverN}]}], _ArrayIndexPlan],
+    MatchQ[ArrayIndexPlan["ij->ji", {ArraySymbol["A", {2, Infinity}]}], _ArrayIndexPlan],
     True,
-    {HoldForm[Message[MessageName[ArrayIndexPlan, "dimension"], solverN, 1]]},
-    TestID -> "indexsolver-non-integer-dimension"
+    {ArrayIndexPlan::dimension},
+    TestID -> "indexsolver-dimension-that-is-no-extent"
+]
+
+VerificationTest[
+    ArrayIndexPlan["ij,jk->ik", {ArraySymbol["A", {2, solverN}], ArraySymbol["B", {solverN, 3}]}]["AxisSizes"],
+    <|"i" -> 2, "j" -> solverN, "k" -> 3|>,
+    TestID -> "indexsolver-symbolic-extent-is-an-axis-size"
+]
+
+(* A symbolic extent agrees only with itself, under "DimensionMismatch" -> "Pad"
+   as well, since padding needs integer sizes. *)
+VerificationTest[
+    {
+        MatchQ[ArrayIndexPlan["ij,jk->ik", {ArraySymbol["A", {2, solverN}], ArraySymbol["B", {solverK, 3}]}], _ArrayIndexPlan],
+        MatchQ[ArrayIndexPlan["ij,jk->ik", {ArraySymbol["A", {2, solverN}], ArraySymbol["B", {4, 3}]}, "DimensionMismatch" -> "Pad"], _ArrayIndexPlan]
+    },
+    {True, True},
+    {
+        HoldForm[Message[MessageName[ArrayIndexPlan, "extents"], "j", solverN, solverK]],
+        HoldForm[Message[MessageName[ArrayIndexPlan, "extents"], "j", solverN, 4]]
+    },
+    TestID -> "indexsolver-symbolic-extents-agree-only-when-identical"
+]
+
+(* A composite divides an integer dimension, so a symbolic extent under one, or
+   standing for one of its factors, is refused before any arithmetic reads it. *)
+VerificationTest[
+    MatchQ[ArrayIndexPlan["(i j) -> i j", {ArraySymbol["u", {solverN}]}, {"i" -> 2}], _ArrayIndexPlan],
+    True,
+    {HoldForm[Message[MessageName[ArrayIndexPlan, "symbolic"], "i, j", solverN]]},
+    TestID -> "indexsolver-composite-over-a-symbolic-extent"
+]
+
+VerificationTest[
+    MatchQ[ArrayIndexPlan["(i j), i -> j", {ArraySymbol["u", {6}], ArraySymbol["v", {solverN}]}], _ArrayIndexPlan],
+    True,
+    {HoldForm[Message[MessageName[ArrayIndexPlan, "symbolic"], "i, j", solverN]]},
+    TestID -> "indexsolver-composite-factor-of-a-symbolic-extent"
+]
+
+VerificationTest[
+    MatchQ[ArrayIndexPlan["i j -> (i j)", {ArraySymbol["A", {2, solverN}]}], _ArrayIndexPlan],
+    True,
+    {HoldForm[Message[MessageName[ArrayIndexPlan, "symbolic"], "i, j", solverN]]},
+    TestID -> "indexsolver-output-composite-over-a-symbolic-extent"
 ]
 
 VerificationTest[
@@ -417,32 +463,43 @@ VerificationTest[
 ]
 
 (* The occurrence policy belongs to the analysis and not to the parse: the
-   descriptor's grammar is accepted and its one axis is reported, and the
-   diagonal it would name is refused where the effects are asked for. *)
+   descriptor's grammar is accepted and its one axis is reported, and the axis
+   kept from a repeat within one operand is a carried axis, which the plan reads
+   off that operand's diagonal. *)
 VerificationTest[
     {
         ArrayIndexPattern[$diagonal]["Axes"],
-        MatchQ[ArrayIndexPattern[$diagonal]["Effects"], HoldPattern[ArrayIndexPattern[_]["Effects"]]]
+        ArrayIndexPattern[$diagonal]["Effects"]
     },
-    {{"aa"}, True},
-    {ArrayIndexPlan::diagonal},
-    TestID -> "indexsolver-diagonal-declined-by-the-analysis"
+    {{"aa"}, {<|"Effect" -> "Carried", "Axis" -> 1, "Inputs" -> {{1, 1}, {1, 2}}, "Outputs" -> {{1, 1}}|>}},
+    TestID -> "indexsolver-kept-diagonal-is-a-carried-axis"
 ]
 
-(* Three occurrences in one operand is a generalized diagonal, and two in one
-   operand with another elsewhere mixes a trace with a contraction; the pairwise
-   trace expresses neither. *)
+(* A diagonal the output repeats as well would read as both a diagonal and a
+   tensor power, and is refused where the effects are asked for. *)
+VerificationTest[
+    MatchQ[
+        ArrayIndexPattern[{{aa_, aa_}} :> {{aa, aa}}, "IndexMultiplicity" -> True]["Effects"],
+        HoldPattern[ArrayIndexPattern[_]["Effects"]]
+    ],
+    True,
+    {ArrayIndexPlan::diagonal},
+    TestID -> "indexsolver-diagonal-the-output-repeats-declined"
+]
+
+(* Past the trace - two occurrences in one operand and none elsewhere - a repeat
+   dropped from the output is a contracted axis over every slot that carries it:
+   three in one operand, or two in one operand and one on another. *)
 VerificationTest[
     {
-        MatchQ[ArrayIndexPattern["i i i ->"]["Effects"], HoldPattern[ArrayIndexPattern[_]["Effects"]]],
-        MatchQ[ArrayIndexPattern["i i, i k -> k"]["Effects"], HoldPattern[ArrayIndexPattern[_]["Effects"]]]
+        ArrayIndexPattern["i i i ->"]["Effects"],
+        First[ArrayIndexPattern["i i, i k -> k"]["Effects"]]
     },
-    {True, True},
     {
-        HoldForm[Message[MessageName[ArrayIndexPlan, "occurrences"], "i", 3]],
-        HoldForm[Message[MessageName[ArrayIndexPlan, "occurrences"], "i", 3]]
+        {<|"Effect" -> "Contracted", "Axis" -> 1, "Inputs" -> {{1, 1}, {1, 2}, {1, 3}}|>},
+        <|"Effect" -> "Contracted", "Axis" -> 1, "Inputs" -> {{1, 1}, {1, 2}, {2, 1}}|>
     },
-    TestID -> "indexsolver-too-many-occurrences-declined"
+    TestID -> "indexsolver-repeats-past-a-trace-are-contracted"
 ]
 
 (* === targeting === *)

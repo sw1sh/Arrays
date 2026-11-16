@@ -2,9 +2,9 @@
 
 Supersedes three separate index-notation implementations by folding them into
 one compiler with one IR and one public surface, hosted in this paclet. The
-phase 1 surface of section 11, the tiers of phase 2 and the `EinsteinSummation`
-readings section 9 makes options are implemented; the phases after them are
-design.
+phase 1 surface of section 11, the tiers of phase 2, the `EinsteinSummation`
+readings section 9 makes options, kept diagonals and symbolic extents are
+implemented; the phases after them are design.
 
 ## 1. The three inputs
 
@@ -225,10 +225,10 @@ of a descriptor is what entrance guards (§3.2) admit or reject:
 
 | Effect | Condition | Lowering |
 | --- | --- | --- |
-| `Carried` | present on input and output | permute |
+| `Carried` | present on input and output | permute; a repeat within one operand reads its diagonal |
 | `Reduced` | targeted on input, absent from output, one operand | reduce step |
-| `Contracted` | on ≥2 operands, absent from output | contraction |
-| `SelfContracted` | repeated within one operand, absent from output | trace |
+| `Contracted` | on ≥2 slots, absent from output | contraction; a repeat within one operand sums over its diagonal |
+| `SelfContracted` | twice within one operand and nowhere else, absent from output | trace |
 | `Broadcast` | present on output, absent from every input | repeat step |
 | `TargetBlock` | targeted and kept | block feed to `f` |
 | `DirectSumGroup` | inside `⊕` | slice or pad-and-add |
@@ -311,6 +311,12 @@ in the common case.
 
 Stage 3 is what makes `m (a ⊕ b)` with an outer size of 2 resolve `a = b = 1`,
 a system einx rejects outright.
+
+An operand dimension may also be a symbolic extent, the `n` of
+`ArraySymbol["A", {n, k}]`, which stage 1 unifies by identity: equal extents
+coalesce, and a symbolic extent against a different one or against an integer
+fails, under `"DimensionMismatch" -> "Pad"` too. Stages 2 and 3 divide and
+solve over integers, so a composite over a symbolic extent fails before them.
 
 Sizes may come inline (`Annotation[a, 3]`, `Labeled[3, a]`) or out of band in a
 binding list (`{"h" -> 4}`, einx's `h=4`, Einx.wl's trailing rules). Equal
@@ -443,7 +449,7 @@ than one of those three.
 | 1 | Index on ≥3 operands (hyperedge) | not expressible | pairwise only | supported via `IndexedMultiply` | **Support.** The alignment core (§7.1) gives it for free; the pairwise fold stays the fast path for the binary case. |
 | 2 | Mismatched dimensions on a shared index | error | error | pads to the max (`ArrayPad`, `"Fixed"`/1) | **Error by default; `"DimensionMismatch" -> "Pad"` opts in.** `IndexedMultiply`'s padding is a `TensorNetworks` convenience that silently changes results, so it is off unless asked for. With the option an axis takes the largest size the operands give it, and the plan pads each shorter operand with a `PadStep` by `IndexedMultiply`'s rule: an extent of 1 is repeated, any other is padded at the end with 1s. |
 | 3 | Repeated axis in the **output** | n/a | rejected (no layout) | tensor power via `GeneralizedPower` | **Reject by default; `"IndexMultiplicity" -> True` opts in.** Rejecting matches Einstoff and einx: `EinsteinSummation`'s multiplicity path is a real feature (`{{i}} :> {{i,i}}` is the outer square) but a surprising reading of a repeated name. With the option the plan contracts copies of its result, `GeneralizedPower`'s reading: as many copies as the most-repeated axis occurs, the *r*-th occurrence read from the *r*-th copy, and an axis's levels in the copies past its own count summed together. An axis repeated within one input and kept (`ii->ii`) stays a declined diagonal, the one case where the two differ. |
-| 4 | Repeated axis **within one input**, dropped | not handled | self-contraction (trace), pairwise only | contracted | **Support pairwise** (GR-style traces). >2 occurrences and diagonal-keep (`aa->a`) are rejected, as in both sources. |
+| 4 | Repeated axis **within one input**, dropped | not handled | self-contraction (trace), pairwise only | contracted | **Support.** Two occurrences in one operand and none elsewhere, dropped, are the pairwise trace (GR-style traces). Every other repeat within one input reads that operand's diagonal through the contraction's slot groups and deltas: kept once it is the diagonal (`aa->a`, einsum's reading rather than `EinsteinSummation`'s row sums), and dropped it is summed with every other slot of the axis, which is `EinsteinSummation`'s three-slot group. A diagonal the output repeats (`aa->aa`) is rejected. |
 | 5 | Single-character index names | no | no | yes (`Characters`) | **Both**, disambiguated by whitespace (§4.1). |
 | 6 | `->` vs `:>` | string only | `:>` canonical, `->` warned | `->` | **`:>` canonical, `->` warned but supported** — `EinsteinSummation` call sites depend on it. |
 | 7 | Scalar operands | not handled | `{}` shape, natural | dropped and multiplied back in | **`{}` shape**, per Einstoff; the multiply-back-in is what the alignment core does anyway. |
@@ -505,8 +511,8 @@ suite translated.
 
 **Deferred, rejected loudly rather than mis-compiled** (both sources defer
 these too): indexing verbs (`get_at`/`set_at`/`add_at` — they need a gather
-primitive Arrays does not have), diagonal-keep, mixed within-and-cross-tensor
-multi-operand einsum, and equal repeated `⊕` summands.
+primitive Arrays does not have), a diagonal the output repeats, and equal
+repeated `⊕` summands.
 
 ## 12. Validation
 
@@ -546,6 +552,8 @@ Three oracles, in increasing order of value:
   Method engines and adds `ArrayIndexContract` as one more Method;
   `EinsteinSummation` becomes a thin wrapper over `ArrayIndexContract`, and the
   descriptor parsing and alignment machinery it carried are retired. That
-  needed decisions 2 and 3 in §9 as options, which are implemented, and an
-  unevaluated result: `"Inactive" -> True` gives the plan's tree, every node of
-  the dimensions it stands for, for `ArrayMaterialize` to compute.
+  needed decisions 2 and 3 in §9 as options, an unevaluated result -
+  `"Inactive" -> True` gives the plan's tree, every node of the dimensions it
+  stands for, for `ArrayMaterialize` to compute - kept diagonals, which a
+  tensor carrying a label twice needs, and symbolic extents, which a network of
+  `ArraySymbol` leaves needs; all four are implemented.

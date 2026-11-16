@@ -1286,4 +1286,41 @@ VerificationTest[
     TestID -> "Lazy-InterpolatingFunction-transpose-across-a-jump-materializes"
 ]
 
+(* An inactive Symbolic*Array reads its dimensions off its arguments: the
+   kernel's TensorDimensions does not come back on one, and the index plans
+   write their deltas inactive. *)
+VerificationTest[
+    {
+        ArrayDimensions[Inactive[SymbolicDeltaProductArray][{3, 3, 3}, {{1, 2, 3}}]],
+        ArrayDimensions[Inactive[SymbolicDeltaProductArray][{structD, structD}, {{1, 2}}]],
+        ArrayDimensions[Inactive[SymbolicIdentityArray][{2, 3}]],
+        ArrayDimensions[Inactive[SymbolicOnesArray][{4}]]
+    },
+    {{3, 3, 3}, {structD, structD}, {2, 3, 2, 3}, {4}},
+    TestID -> "structural-inactive-delta-dimensions"
+]
+
+(* A delta over a symbolic extent beside a symbolic operand is held in the
+   inactive contraction like any other delta, active or written inactive, and
+   one with nothing symbolic beside it, which has no data to materialize, is
+   left standing rather than materialized over and over. *)
+VerificationTest[
+    With[{t = ArraySymbol["T", {structD, structD}]},
+        {
+            ArrayContract[Inactive[TensorProduct][Inactive[SymbolicDeltaProductArray][{structD, structD, structD}, {{1, 2, 3}}], t], {{1, 4}, {2, 5}}],
+            ArrayDimensions[ArrayContract[Inactive[TensorProduct][SymbolicDeltaProductArray[{structD, structD, structD}, {{1, 2, 3}}], t], {{1, 4}, {2, 5}}]],
+            ArrayContract[SymbolicDeltaProductArray[{structD, structD}, {{1, 2}}], {{1, 2}}]
+        }
+    ],
+    {
+        Inactive[TensorContract][
+            Inactive[TensorProduct][SymbolicDeltaProductArray[{structD, structD, structD}, {{1, 2, 3}}], ArraySymbol["T", {structD, structD}]],
+            {{1, 4}, {2, 5}}
+        ],
+        {structD},
+        TensorContract[SymbolicDeltaProductArray[{structD, structD}, {{1, 2}}], {{1, 2}}]
+    },
+    TestID -> "structural-symbolic-extent-delta-stays-inert"
+]
+
 EndTestSection[]

@@ -308,6 +308,16 @@ VerificationTest[
     TestID -> "indexcontract-76-result-needs-no-activation"
 ]
 
+(* Design section 9 row 4.  EinsteinSummation fuses a within-operand repeat with
+   a cross-operand occurrence into one three-slot group, and so does this: the
+   axis is summed over the first operand's diagonal and the second operand's
+   slot together. *)
+VerificationTest[
+    ArrayIndexContract[{{i, i}, {i, k}}, {$m, $id}],
+    {1, 4},
+    TestID -> "indexcontract-67-three-occurrences-of-one-axis-are-one-group"
+]
+
 EndTestSection[]
 
 
@@ -498,12 +508,12 @@ BeginTestSection["indexcontract - deliberate divergences from einsum"]
 
 (* Design section 9 row 4.  EinsteinSummation reads "ii->i" as "delete one i from
    the multiset and contract what is left" and answers with the row sums {3, 7};
-   a repeated axis here is a trace, and the diagonal has no lowering. *)
+   here, as in numpy's einsum, an axis repeated within one operand and kept is
+   read off that operand's diagonal. *)
 VerificationTest[
-    Head[ArrayIndexContract["ii->i", {$m}]],
-    ArrayIndexContract,
-    {ArrayIndexPlan::diagonal},
-    TestID -> "indexcontract-13-diverges-diagonal-keep-declined"
+    ArrayIndexContract["ii->i", {$m}],
+    {1, 4},
+    TestID -> "indexcontract-13-diverges-diagonal-keep-is-the-diagonal"
 ]
 
 (* Design section 4.  EinsteinSummation's StringSplit drops the empty trailing
@@ -628,16 +638,6 @@ VerificationTest[
     TestID -> "indexcontract-61-diverges-absent-axis-broadcast-and-padded"
 ]
 
-(* Design section 9 row 4.  EinsteinSummation fuses a within-operand repeat with
-   a cross-operand occurrence into one three-slot group; a trace takes exactly
-   two occurrences and none elsewhere. *)
-VerificationTest[
-    Head[ArrayIndexContract[{{i, i}, {i, k}}, {$m, $id}]],
-    ArrayIndexContract,
-    {ArrayIndexPlan::occurrences},
-    TestID -> "indexcontract-67-diverges-three-occurrences-of-one-axis"
-]
-
 (* Design section 9 row 10.  EinsteinSummation falls through to FindPermutation on
    unrelated lists and returns an unevaluated Transpose after three system
    messages; an output-only axis is a broadcast, and with no size for k the axis
@@ -756,9 +756,9 @@ VerificationTest[
 ]
 
 (* What the option does not reach: an axis repeated inside an output composite
-   has no copy to read, and an axis repeated within one operand and kept is the
-   diagonal still, where EinsteinSummation keeps the two occurrences as two
-   axes. *)
+   has no copy to read, and a diagonal the output repeats would read as both a
+   diagonal and a tensor power, where EinsteinSummation keeps the two
+   occurrences as two axes. *)
 VerificationTest[
     {
         Head[ArrayIndexContract["i -> (i i)", {{1, 2}}, "IndexMultiplicity" -> True]],
@@ -917,6 +917,223 @@ VerificationTest[
     {ArrayIndexPlan::malformed},
     TestID -> "indexcontract-plan-with-a-malformed-solved-stage-is-declined"
 ]
+
+
+BeginTestSection["indexcontract - repeated axes within one operand"]
+
+(* An axis repeated within one operand and kept is read off that operand's
+   diagonal over the repeated slots, however many there are and wherever they
+   sit, and beside other kept axes. *)
+VerificationTest[
+    With[{c = Array[100 #1 + 10 #2 + #3 &, {3, 3, 2}], q = ArrayReshape[Range[36], {2, 3, 2, 3}], r = Array[#1 #2 + #3 &, {3, 3, 3}]},
+        {
+            ArrayIndexContract["ii->i", {$m}],
+            ArrayIndexContract["x1 x1 -> x1", {$m}],
+            ArrayIndexContract["iij->ij", {c}],
+            ArrayIndexContract["iji->ij", {Transpose[c, {1, 3, 2}]}],
+            ArrayIndexContract["ijij->ij", {q}],
+            ArrayIndexContract["ijij->ji", {q}],
+            ArrayIndexContract["iii->i", {r}],
+            ArrayIndexContract["bii->bi", {{$m, 10 $m}}]
+        }
+    ],
+    {
+        {1, 4},
+        {1, 4},
+        {{111, 112}, {221, 222}, {331, 332}},
+        {{111, 112}, {221, 222}, {331, 332}},
+        {{1, 8, 15}, {22, 29, 36}},
+        {{1, 22}, {8, 29}, {15, 36}},
+        {2, 6, 12},
+        {{1, 4}, {10, 40}}
+    },
+    TestID -> "indexcontract-kept-repeat-is-the-diagonal"
+]
+
+(* Dropped, the same repeat is summed over that diagonal together with every
+   other slot that carries the axis, on the same operand or on another. *)
+VerificationTest[
+    With[{c = Array[100 #1 + 10 #2 + #3 &, {3, 3, 2}], r = Array[#1 #2 + #3 &, {3, 3, 3}], s = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}},
+        {
+            ArrayIndexContract["iii->", {r}],
+            ArrayIndexContract["iij->j", {c}],
+            ArrayIndexContract["iij,i->j", {c, {1, 10, 100}}],
+            ArrayIndexContract["ii,ij->j", {s, s}],
+            ArrayIndexContract["ii,i->i", {s, {1, 10, 100}}],
+            ArrayIndexContract["iij,ik->ijk", {c, s}] === Table[c[[i, i, j]] s[[i, k]], {i, 3}, {j, 2}, {k, 3}]
+        }
+    ],
+    {20, {663, 666}, {35421, 35532}, {84, 99, 114}, {1, 50, 900}, True},
+    TestID -> "indexcontract-dropped-repeat-is-summed-over-the-diagonal"
+]
+
+(* The diagonal is a delta in the one contraction step, which ties each repeated
+   slot to it and carries the axis on from its free slot. *)
+VerificationTest[
+    With[{plan = ArrayIndexPlan["ii->i", {{3, 3}}]},
+        {Map[#["Step"] &, plan["Steps"]], plan["Expression"]}
+    ],
+    {
+        {"Contract"},
+        Function[ArrayContract[Inactive[TensorProduct][Inactive[SymbolicDeltaProductArray][{3, 3, 3}, {{1, 2, 3}}], #1], {{1, 4}, {2, 5}}]]
+    },
+    TestID -> "indexcontract-kept-diagonal-is-a-delta-in-the-contraction"
+]
+
+(* A SparseArray's diagonal is read off its stored entries, so one with nothing
+   stored there gives zeros rather than reaching Transpose with a repeated
+   level, which does not come back on such an array; exact entries stay exact
+   and the container stays sparse at every rank. *)
+VerificationTest[
+    With[{off = SparseArray[{{1, 2} -> 3.}, {2, 2}], off3 = SparseArray[{{1, 2, 1} -> 3., {2, 1, 2} -> 4.}, {2, 2, 2}],
+          s3 = SparseArray[{{1, 1, 2} -> 5, {2, 2, 1} -> 7, {1, 2, 1} -> 9}, {2, 2, 2}],
+          s4 = SparseArray[{{1, 2, 1, 2} -> 6, {2, 1, 2, 1} -> 8, {1, 1, 2, 2} -> 9}, {2, 2, 2, 2}]},
+        Map[
+            Function[result, {Head[result], Normal[result]}],
+            {
+                ArrayIndexContract["ii->i", {off}],
+                ArrayIndexContract["iij->ij", {off3}],
+                ArrayIndexContract["iii->i", {off3}],
+                ArrayIndexContract["iij->ij", {s3}],
+                ArrayIndexContract["ijij->ij", {s4}],
+                ArrayIndexContract["iij,i->j", {s3, SparseArray[{1, 10}]}]
+            }
+        ]
+    ],
+    {
+        {SparseArray, {0, 0}},
+        {SparseArray, {{0, 0}, {0, 0}}},
+        {SparseArray, {0, 0}},
+        {SparseArray, {{0, 5}, {7, 0}}},
+        {SparseArray, {{0, 6}, {8, 0}}},
+        {SparseArray, {70, 5}}
+    },
+    TestID -> "indexcontract-sparse-diagonal-reads-the-stored-entries"
+]
+
+VerificationTest[
+    With[{result = ArrayIndexContract["ii->i", {Developer`ToPackedArray[N[$m]]}]},
+        {Developer`PackedArrayQ[result], result}
+    ],
+    {True, {1., 4.}},
+    TestID -> "indexcontract-packed-diagonal-stays-packed"
+]
+
+(* The diagonal keeps the tier: over a symbol it is the inert contraction with
+   the delta, which substitutes to the explicit answer, and unevaluated it is
+   the plan's tree; a rearrangement takes it too, since it sums nothing. *)
+VerificationTest[
+    With[{tree = ArrayIndexContract["ii->i", {ArraySymbol["A", {3, 3}]}]},
+        {
+            tree,
+            ArrayDimensions[tree],
+            ArrayMaterialize[tree /. ArraySymbol["A", {3, 3}] -> {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}],
+            ArrayMaterialize[ArrayIndexContract["ii->i", {$m}, "Inactive" -> True]],
+            ArrayIndexTransform["ii->i", $m]
+        }
+    ],
+    {
+        Inactive[TensorContract][
+            Inactive[TensorProduct][SymbolicDeltaProductArray[{3, 3, 3}, {{1, 2, 3}}], ArraySymbol["A", {3, 3}]],
+            {{1, 4}, {2, 5}}
+        ],
+        {3},
+        {1, 5, 9},
+        {1, 4},
+        {1, 4}
+    },
+    TestID -> "indexcontract-diagonal-keeps-the-tier"
+]
+
+EndTestSection[]
+
+
+BeginTestSection["indexcontract - symbolic extents"]
+
+(* An operand of the symbolic tier may carry symbolic extents, and an axis takes
+   one as its size wherever the operands agree on it exactly: the contraction is
+   the inert node of the same shape, and unevaluated it is the plan's tree. *)
+VerificationTest[
+    With[{a = ArraySymbol["A", {extN, extK}], b = ArraySymbol["B", {extK, extP}]},
+        {
+            ArrayIndexContract["x1 x2, x2 x3 -> x1 x3", {a, b}],
+            ArrayIndexContract["x1 x2, x2 x3 -> x1 x3", {a, b}, "Inactive" -> True],
+            ArrayDimensions[ArrayIndexContract["x1 x2, x2 x3 -> x1 x3", {a, b}, "Inactive" -> True]],
+            ArrayDimensions[ArrayIndexContract["ij->i", {a}]],
+            ArrayDimensions[ArrayIndexContract["i,j->ij", {ArraySymbol["u", {extN}], ArraySymbol["v", {extP}]}]],
+            ArrayDimensions[ArrayIndexContract["i->ij", {ArraySymbol["u", {extN}]}, {"j" -> 3}]],
+            ArrayDimensions[ArrayIndexContract["ij,jk->ik", {ArraySymbol["S", {extN, 2}], $m}]]
+        }
+    ],
+    {
+        TensorContract[Inactive[TensorProduct][ArraySymbol["A", {extN, extK}], ArraySymbol["B", {extK, extP}]], {{2, 3}}],
+        Inactive[ArrayContract][Inactive[TensorProduct][ArraySymbol["A", {extN, extK}], ArraySymbol["B", {extK, extP}]], {{2, 3}}],
+        {extN, extP},
+        {extN},
+        {extN, extP},
+        {extN, 3},
+        {extN, 2}
+    },
+    TestID -> "indexcontract-symbolic-extents-contract-inert"
+]
+
+(* A batch index or a kept diagonal over a symbolic extent is a delta of that
+   extent, held in the inactive contraction; substituting the arrays and the
+   extents gives the explicit answer. *)
+VerificationTest[
+    With[{x = ArraySymbol["X", {extM, extN, extK}], y = ArraySymbol["Y", {extM, extK, extP}],
+          xv = ArrayReshape[Range[24], {2, 3, 4}], yv = ArrayReshape[Range[40], {2, 4, 5}]},
+        With[{tree = ArrayIndexContract["bij,bjk->bik", {x, y}]},
+            {
+                tree,
+                ArrayDimensions[tree],
+                ArrayMaterialize[tree /. {x -> xv, y -> yv, extM -> 2, extN -> 3, extK -> 4, extP -> 5}] === MapThread[Dot, {xv, yv}],
+                ArrayDimensions[ArrayIndexContract["ii->i", {ArraySymbol["T", {extD, extD}]}]]
+            }
+        ]
+    ],
+    {
+        Inactive[TensorContract][
+            Inactive[TensorProduct][
+                SymbolicDeltaProductArray[{extM, extM, extM}, {{1, 2, 3}}],
+                ArraySymbol["X", {extM, extN, extK}],
+                ArraySymbol["Y", {extM, extK, extP}]
+            ],
+            {{1, 4}, {2, 7}, {6, 8}}
+        ],
+        {extM, extN, extP},
+        True,
+        {extD}
+    },
+    TestID -> "indexcontract-symbolic-extent-deltas-stay-inert"
+]
+
+(* A plan solved over symbolic operands carries their extents and executes
+   against them. *)
+VerificationTest[
+    With[{a = ArraySymbol["A", {extN, extK}], b = ArraySymbol["B", {extK, extP}]},
+        With[{plan = ArrayIndexPlan["ij,jk->ik", {a, b}]},
+            {plan["InputDimensions"], plan["OutputDimensions"], ArrayDimensions[ArrayIndexContract[plan, {a, b}]]}
+        ]
+    ],
+    {{{extN, extK}, {extK, extP}}, {extN, extP}, {extN, extP}},
+    TestID -> "indexcontract-symbolic-extents-in-a-prepared-plan"
+]
+
+VerificationTest[
+    {
+        Head[ArrayIndexContract["ij,jk->ik", {ArraySymbol["S", {extN, extK}], ArraySymbol["R", {extQ, extP}]}]],
+        Head[ArrayIndexContract["ij,jk->ik", {ArraySymbol["S", {extN, extK}], ArraySymbol["R", {3, extP}]}, "DimensionMismatch" -> "Pad"]]
+    },
+    {ArrayIndexContract, ArrayIndexContract},
+    {
+        HoldForm[Message[MessageName[ArrayIndexPlan, "extents"], "j", extK, extQ]],
+        HoldForm[Message[MessageName[ArrayIndexPlan, "extents"], "j", extK, 3]]
+    },
+    TestID -> "indexcontract-different-extents-are-declined"
+]
+
+EndTestSection[]
 
 
 BeginTestSection["indexcontract - container preservation"]

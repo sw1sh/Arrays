@@ -194,7 +194,7 @@ The contraction is [ArrayContract]() over the inactive [TensorProduct]() of its 
 
 ## Occurrence Decides the Effect
 
-How many times an axis name occurs, and whether the output carries it, is the whole rule. Summing every axis the output does not carry is the Einstein summation convention written out: the classic convention leaves the summed axes implicit in their repetition, and an output shape names the axes that survive instead. A name occurring once and carried is an axis of the result; a name occurring once and absent from the output is summed; a name occurring in two input shapes and absent from the output contracts those two operands; a name occurring in three and absent from the output contracts all three at once; and a name repeated within one input shape and absent from the output is a self-contraction, which is a trace.
+How many times an axis name occurs, and whether the output carries it, is the whole rule. Summing every axis the output does not carry is the Einstein summation convention written out: the classic convention leaves the summed axes implicit in their repetition, and an output shape names the axes that survive instead. A name occurring once and carried is an axis of the result; a name occurring once and absent from the output is summed; a name occurring in two input shapes and absent from the output contracts those two operands; a name occurring in three and absent from the output contracts all three at once; and a name repeated within one input shape is read off that operand's diagonal, which is a trace where the output drops it and the diagonal itself where the output keeps it.
 
 An axis shared by more than two operands is not a separate form: it is one contraction whose slot group has that many members. With no output shape written at all, the output is the axes occurring exactly once, in first-occurrence order.
 
@@ -285,6 +285,16 @@ Tr[{{1, 2}, {3, 4}}]
 ```
 
 <!-- => 5 -->
+
+---
+
+Kept on the output, the repeated axis is the diagonal itself, which [Diagonal]() reads too:
+
+```wl
+{ArrayIndexContract["ii->i", {{{1, 2}, {3, 4}}}], Diagonal[{{1, 2}, {3, 4}}]}
+```
+
+<!-- => {{1, 4}, {1, 4}} -->
 
 ---
 
@@ -561,6 +571,16 @@ ArrayIndexPlan["ij,jk->ik", {ArraySymbol["A", {2, 3}], ArraySymbol["B", {3, 4}]}
 
 ---
 
+A symbol's shape may itself be symbolic, and an axis then takes the symbolic extent as its size wherever the operands agree on it exactly:
+
+```wl
+ArrayIndexPlan["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {k, p}]}]["AxisSizes"]
+```
+
+<!-- => <|"i" -> n, "j" -> k, "k" -> p|> -->
+
+---
+
 A deferred tree plans the same way, its dimensions read from its nodes:
 
 ```wl
@@ -729,13 +749,13 @@ ArrayIndexPlan["ij,jk->ik", {{2, 3}, {4, 5}}]
 
 ---
 
-An axis repeated within one input shape is a trace where the output drops it, and names a diagonal where the output keeps it, which has no lowering here:
+A diagonal the output repeats as well would read as both a diagonal and a tensor power, and is declined even where `"IndexMultiplicity" -> True` admits a repeated output axis:
 
 ```wl
-ArrayIndexContract["ii->i", {{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}}]
+ArrayIndexContract["ii->ii", {{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}}, "IndexMultiplicity" -> True]
 ```
 
-<!-- => ArrayIndexPlan::diagonal message, then ArrayIndexContract["ii->i", {{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}}] unevaluated -->
+<!-- => ArrayIndexPlan::diagonal message, then ArrayIndexContract["ii->ii", {{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}}, "IndexMultiplicity" -> True] unevaluated -->
 
 The message is reported on [ArrayIndexPlan](), which is where the descriptor is analyzed, whichever symbol was called.
 

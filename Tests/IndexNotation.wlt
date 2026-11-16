@@ -329,9 +329,8 @@ BeginTestSection["index notation - axis identity and hygiene"]
 
 (* REGRESSION 1.  The complete input side is one binder scope, so both
    occurrences of a_ are the same logical axis.  The descriptor parses to ONE
-   axis and says so; keeping it on the output is diagonal-keep, which has no
-   lowering here and is refused where it is asked to lower, while dropping it is
-   the trace. *)
+   axis and says so; keeping it on the output takes the diagonal, and dropping
+   it is the trace. *)
 VerificationTest[
     With[{pattern = ArrayIndexPattern[{{aq_, aq_}} :> {{aq}}]},
         {pattern["Axes"], SameQ @@ notationInputTerms[pattern], ArrayIndexContract[{{aq_, aq_}} :> {{}}, {$notationMat}]}
@@ -341,10 +340,9 @@ VerificationTest[
 ]
 
 VerificationTest[
-    MatchQ[ArrayIndexContract[{{aq_, aq_}} :> {{aq}}, {$notationMat}], _ArrayIndexContract],
-    True,
-    {ArrayIndexPlan::diagonal},
-    TestID -> "indexnotation-hygiene-repeated-blank-diagonal-refused"
+    ArrayIndexContract[{{aq_, aq_}} :> {{aq}}, {$notationMat}],
+    {1, 4},
+    TestID -> "indexnotation-hygiene-repeated-blank-kept-is-the-diagonal"
 ]
 
 (* REGRESSION 2.  "Ambient" does not mean "fresh at each occurrence": two bare

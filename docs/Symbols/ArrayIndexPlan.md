@@ -26,7 +26,7 @@ RelatedTutorials: [IndexNotation]
 
 - *desc* is a descriptor in the classic einsum dialect (`"ij,jk->ik"`), in the einx identifier dialect (`"b s d, d e -> b s e"`), or in the Wolfram list-of-shapes dialect (`{{i_, j_}, {j_, k_}} :> {{i, k}}`); [ArrayIndexPattern]() compiles it and owns the tokenizing rules, the axis spellings and the keys a *bindings* list may use.
 - Sizes are solved without data: every atomic axis is unified against the operand dimension standing at its position, and then each composite whose factors are all known but one is resolved by division, iterated to a fixed point.
-- The second argument is a list of dimension lists or a list of arrays. A list whose every element is a list of positive integers as long as the input shape it stands for names axis terms is read as dimensions; otherwise each element is an operand, its dimensions read with [ArrayDimensions](), and anything that is not a container is a rank-0 operand.
+- The second argument is a list of dimension lists or a list of arrays. A list whose every element is a list of positive integers as long as the input shape it stands for names axis terms is read as dimensions; otherwise each element is an operand, its dimensions read with [ArrayDimensions](), and anything that is not a container is a rank-0 operand. A symbolic extent therefore comes with the operand that carries it, such as `ArraySymbol["A", {n, k}]`: a list of symbols in that position is a list of operands.
 - An [ArrayIndexPattern]() may stand in the descriptor position, which is the compile-once path: the object is taken apart rather than parsed again. The settings and the axis sizes its own construction resolved travel with it, and `"DefaultOutput"` is `"Identity"` only for a descriptor [ArrayIndexTransform]() compiled, so an arrowless descriptor prepared here or by [ArrayIndexPattern]() carries the contracted reading wherever it is executed.
 - The plan is an ordered list of steps over a single-assignment register file. Registers 1 to *n* hold the operands as given, each step writes one fresh register, and every register is read at most once. A step record carries `"Step"`, `"Inputs"`, `"Output"`, its own fields, `"Frame"` and `"Dimensions"`.
 - Each step, and the primitive it lowers to:
@@ -58,7 +58,8 @@ RelatedTutorials: [IndexNotation]
 
 - An unknown property gives an `ArrayIndexPlan::noprop` message, any number of arguments other than one property name gives an `ArrayIndexPlan::propx` message, and a property read from anything other than a compiled plan gives an `ArrayIndexPlan::malformed` message; each lookup stays unevaluated.
 - A plan carries the dimensions its steps were emitted for: a reshape names its dimensions and a broadcast names its sizes, so a prepared plan given operands of other dimensions gives an `ArrayIndexPlan::dimensions` message and stays unevaluated rather than lowering to a different array.
-- The occurrence policy is decided at this stage: a diagonal kept, three occurrences in one operand, and a target that marks no contraction are `ArrayIndexPlan` messages wherever the call was made, so [ArrayIndexContract]() and [ArrayIndexTransform]() report them under this symbol's name.
+- The occurrence policy is decided at this stage: a diagonal the output repeats and a target that marks no contraction are `ArrayIndexPlan` messages wherever the call was made, so [ArrayIndexContract]() and [ArrayIndexTransform]() report them under this symbol's name. An axis repeated within one input shape is read off that operand's diagonal: a trace is a `"Contract"` step on the operand, and a kept or a shared repeat is read by the slot groups and deltas of the contraction.
+- Sizes are solved over positive integers and symbolic extents. A symbolic extent is an axis's size wherever the operands agree on it exactly, and the plan carries it in its dimensions; a disagreement involving one is an `ArrayIndexPlan::extents` message, and a composite over one an `ArrayIndexPlan::symbolic` message.
 - The collapsed summary box shows the operand dimensions and the output dimensions. Expanding it adds the axes, the solved axis sizes, the step names and a tally of the effects. Every row is read from the descriptor, the effect records or the solved sizes, so a plan renders with no arrays anywhere near it.
 - The options are:
 
@@ -362,7 +363,7 @@ ArrayIndexPlan["i -> i j", {{2}}]
 
 ---
 
-A plan solves over positive integer dimensions, so an operand with a zero dimension is declined:
+A plan solves over positive integer dimensions and symbolic extents, so an operand with a zero dimension is declined:
 
 ```wl
 ArrayIndexPlan["ij", {ConstantArray[1, {2, 0}]}]

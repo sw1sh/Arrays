@@ -231,13 +231,18 @@ $identityHead = SymbolicIdentityArray | Inactive[SymbolicIdentityArray];
 
 $onesHead = SymbolicOnesArray | Inactive[SymbolicOnesArray];
 
-deltaSlotGroups[($deltaHead)[dims : {__Integer ? Positive}, groups : {{__Integer} ...}]] /;
+(* A delta's dimensions are extents: positive integers, or symbolic extents
+   such as the d of SymbolicDeltaProductArray[{d, d, d}, {{1, 2, 3}}], which a
+   symbolic set holds inert in its node.  The delta route itself computes over
+   integer dimensions only. *)
+
+deltaSlotGroups[($deltaHead)[dims : {__ ? arrayExtentQ}, groups : {{__Integer} ...}]] /;
         SubsetQ[Range[Length[dims]], Flatten[groups]] && DuplicateFreeQ[Flatten[groups]] :=
     groups
 
-deltaSlotGroups[($identityHead)[dims : {__Integer ? Positive}]] := Table[{i, Length[dims] + i}, {i, Length[dims]}]
+deltaSlotGroups[($identityHead)[dims : {__ ? arrayExtentQ}]] := Table[{i, Length[dims] + i}, {i, Length[dims]}]
 
-deltaSlotGroups[($onesHead)[{__Integer ? Positive}]] := {}
+deltaSlotGroups[($onesHead)[{__ ? arrayExtentQ}]] := {}
 
 deltaSlotGroups[_] := Missing["NotADelta"]
 
@@ -509,24 +514,23 @@ deltaStructureOf[deltaQ_List, operandDims_List, deltaGroups_List, c_] := Module[
 ]
 
 deltaContract[arrays_List, c_] := Module[
-    {deltaQ, partners, structure, dimOf, outClasses, covered, factor = 1, ops = {}, values},
+    {deltaQ, partners, operandDims, structure, dimOf, outClasses, covered, factor = 1, ops = {}, values},
     deltaQ = deltaOperandQ /@ arrays;
     (* the operands that are not deltas, packed, in a list that holds no delta
        and so keeps them packed *)
     partners = deltaPartnerArray /@ Pick[arrays, deltaQ, False];
     If[ ! AllTrue[partners, deltaPartnerQ], Return[Missing["NotApplicable"], Module]];
-    structure = deltaStructure[{
-        deltaQ,
-        ReplacePart[
-            ConstantArray[{}, Length[arrays]],
-            Join[
-                Thread[Flatten[Position[deltaQ, True, {1}]] -> Map[deltaDimensions, Pick[arrays, deltaQ]]],
-                Thread[Flatten[Position[deltaQ, False, {1}]] -> Map[Dimensions, partners]]
-            ]
-        ],
-        Map[deltaSlotGroups, Pick[arrays, deltaQ]],
-        c
-    }];
+    operandDims = ReplacePart[
+        ConstantArray[{}, Length[arrays]],
+        Join[
+            Thread[Flatten[Position[deltaQ, True, {1}]] -> Map[deltaDimensions, Pick[arrays, deltaQ]]],
+            Thread[Flatten[Position[deltaQ, False, {1}]] -> Map[Dimensions, partners]]
+        ]
+    ];
+    (* the classes are counted, compared and built over integer dimensions; a
+       delta over a symbolic extent is left to the node that holds it inert *)
+    If[ ! AllTrue[Catenate[operandDims], IntegerQ], Return[Missing["NotApplicable"], Module]];
+    structure = deltaStructure[{deltaQ, operandDims, Map[deltaSlotGroups, Pick[arrays, deltaQ]], c}];
     If[ MissingQ[structure], Return[structure, Module]];
     dimOf = structure["DimOf"];
     outClasses = structure["OutClasses"];
@@ -632,9 +636,17 @@ nativeOperandQ[a_, keepDeltas_] := nativelyContractibleQ[a] || (TrueQ[keepDeltas
 
 deltaKeepingQ[arrays_List] := AnyTrue[arrays, deltaOperandQ] && AnyTrue[arrays, lazyContainerQ[#] || ArraySymbolicQ[#] &]
 
-contractJoin[arrays_, c_] := With[{keep = deltaKeepingQ[arrays]},
-    contractJoin[Replace[arrays, a_ /; ! nativeOperandQ[a, keep] :> ArrayMaterialize[a], {1}], c] /;
-        ! AllTrue[arrays, nativeOperandQ[#, keep] &]
+(* The set is contracted again only when materializing changed it: an operand
+   that ArrayMaterialize hands back as it was - a delta over a symbolic extent in
+   a set with nothing symbolic to hold it, say - would otherwise send the call
+   round this clause for ever, and it goes on to the clauses below instead. *)
+
+nativeOperands[arrays_List] := With[{keep = deltaKeepingQ[arrays]},
+    Replace[arrays, a_ /; ! nativeOperandQ[a, keep] :> ArrayMaterialize[a], {1}]
+]
+
+contractJoin[arrays_, c_] := With[{native = nativeOperands[arrays]},
+    contractJoin[native, c] /; native =!= arrays
 ]
 
 (* The tier is read over the CONTAINER operands only.  A node may carry a bare
@@ -814,8 +826,12 @@ ArrayContract[d_ ? inactiveDeltaQ, c_] := ArrayContract[activeDelta[d], c]
    above, and it is guarded the same way: wrapperExplicitQ alone missed a
    NumericArray, which contracted to an inert TensorContract that
    ArrayMaterialize could not resolve either, while its sibling operations
-   (ArrayConjugate, ArrayMap, PadArray) all handle that head. *)
-ArrayContract[a_ ? ArrayExplicitQ, c_] /; ! ArrayQ[a] := ArrayContract[ArrayMaterialize[a], c]
+   (ArrayConjugate, ArrayMap, PadArray) all handle that head.  An operand that
+   materializes to itself - a delta over a symbolic extent has no data to give -
+   goes on to the clause below rather than round this one again. *)
+ArrayContract[a_ ? ArrayExplicitQ, c_] /; ! ArrayQ[a] := With[{data = ArrayMaterialize[a]},
+    ArrayContract[data, c] /; data =!= a
+]
 
 (* THE SINGLE ARRAY, and the refusal of the list that is not one.
 

@@ -8,6 +8,7 @@ Package["Wolfram`Arrays`"]
 PackageScope[indexOperandDimensions]
 PackageScope[indexSolvedDescriptor]
 PackageScope[indexSolvedQ]
+PackageScope[indexExtentQ]
 
 
 (* === the operand shape ===
@@ -22,6 +23,13 @@ PackageScope[indexSolvedQ]
    of a descriptor carries. *)
 
 indexOperandDimensions[x_] := If[ArrayContainerQ[x], ArrayDimensions[x], {}]
+
+
+(* An operand dimension is an extent, a positive integer or a symbolic extent
+   such as the n of ArraySymbol["A", {n, k}] (arrayExtentQ, Shape.wl); anything
+   else in a dimension list is declined rather than solved over. *)
+
+indexExtentQ[d_] := arrayExtentQ[d]
 
 
 (* === the solver state ===
@@ -106,8 +114,10 @@ indexSeedSizes[normalized_Association] := (
    dimension is checked to be a positive integer BEFORE it takes part in
    anything: Mod[n, 3] =!= 0 is True for a symbolic n, and every divisibility
    and equality test downstream would report a bogus mismatch on a dimension
-   that is simply not a number.  A composite is deferred, since its factors
-   cannot be divided out until every atomic axis it shares has been unified.
+   that is simply not a number.  A symbolic extent is admitted as an atomic
+   axis's size, which equality reads, and declined under a composite, which
+   divisibility reads.  A composite is deferred, since its factors cannot be
+   divided out until every atomic axis it shares has been unified.
 
    The Dimension records this pass returns are both the solved stage's half of
    the constraint list and the composite equations themselves, read back by
@@ -125,9 +135,15 @@ indexAtomicPass[inputs_List, shapes_List] :=
             $indexShapeIndex = k;
             Table[
                 Module[{term = terms[[p]], d = dims[[p]]},
-                    If[ ! (IntegerQ[d] && Positive[d]),
+                    If[ ! indexExtentQ[d],
                         indexFail[
                             ArrayIndexPlan, "dimension", {d, k},
+                            <|"Operand" -> k, "Position" -> p, "Source" -> indexSourceOf[{"Inputs", k, p}]|>
+                        ]
+                    ];
+                    If[ Head[term] === indexProduct && ! IntegerQ[d],
+                        indexFail[
+                            ArrayIndexPlan, "symbolic", {indexAxisNames[indexProductFactors[term]], d},
                             <|"Operand" -> k, "Position" -> p, "Source" -> indexSourceOf[{"Inputs", k, p}]|>
                         ]
                     ];
@@ -184,8 +200,19 @@ indexCompositePass[composites_List] :=
         Scan[indexCheckComposite, composites]
     ]
 
+(* A factor sized by a symbolic extent elsewhere has nothing to divide, so a
+   composite that reaches one is declined before any arithmetic reads it. *)
+
+indexCompositeExtents[factors_List] :=
+    Module[{symbolic = SelectFirst[Lookup[$indexSizes, Select[factors, Not @* indexUnsizedQ]], Not @* IntegerQ, None]},
+        If[ symbolic =!= None,
+            indexFail[ArrayIndexPlan, "symbolic", {indexAxisNames[factors], symbolic}, <|"Axes" -> factors|>]
+        ]
+    ]
+
 indexResolveComposite[c_Association] :=
     Module[{unknown = Select[c["Factors"], indexUnsizedQ], product},
+        indexCompositeExtents[c["Factors"]];
         Length[unknown] === 1 && (
             $indexShapeIndex = c["Operand"];
             product = Times @@ Lookup[$indexSizes, DeleteCases[c["Factors"], First[unknown]]];
@@ -231,9 +258,14 @@ indexCheckComposite[c_Association] :=
    With "DimensionMismatch" -> "Pad" a disagreement is no refusal: the axis
    takes the larger size, whichever arrived first, and the plan pads every
    operand that is shorter there.  A literal or a unit axis is refused all the
-   same, its size being the descriptor's own. *)
+   same, its size being the descriptor's own.
 
-indexMergeSize[id_Integer, n_Integer] :=
+   A symbolic extent agrees only with itself: two operands of extent n share an
+   axis, and n against 3, or n against k, is refused by its own message under
+   either setting, since nothing says whether they are equal and padding needs
+   integer sizes. *)
+
+indexMergeSize[id_Integer, n_] :=
     Module[{known = Lookup[$indexSizes, id, None]},
         Which[
             known === None,
@@ -243,6 +275,11 @@ indexMergeSize[id_Integer, n_Integer] :=
             MatchQ[$indexNormalized["Axes"][id]["Kind"], "Literal" | "Unit"],
                 indexFail[
                     ArrayIndexPlan, "literal", {indexAxisLabel[$indexNormalized, id], $indexShapeIndex, n},
+                    <|"Axis" -> id, "Source" -> indexSourceOf[$indexNormalized["Axes"][id]["Source"]]|>
+                ],
+            ! (IntegerQ[known] && IntegerQ[n]),
+                indexFail[
+                    ArrayIndexPlan, "extents", {indexAxisLabel[$indexNormalized, id], known, n},
                     <|"Axis" -> id, "Source" -> indexSourceOf[$indexNormalized["Axes"][id]["Source"]]|>
                 ],
             Lookup[$indexNormalized, "DimensionMismatch", "Error"] === "Pad",
@@ -296,6 +333,7 @@ indexSourceOf[path_List] := Lookup[$indexNormalized["SourceMap"], Key[path], Non
 indexTermSize[term_] :=
     If[ Head[term] === indexAxis,
         indexAxisSize[First[term]],
+        indexCompositeExtents[indexProductFactors[term]];
         Times @@ Lookup[$indexSizes, indexProductFactors[term]]
     ]
 
@@ -314,15 +352,14 @@ indexSolvedQ[solved_Association] :=
     TrueQ @ And[
         ContainsAll[Keys[solved], {"Normalized", "InputShapes", "AxisSizes", "OutputShapes", "Constraints"}],
         indexNormalizedQ[solved["Normalized"]],
-        MatchQ[solved["InputShapes"], {{___Integer} ...}],
-        AllTrue[Catenate[solved["InputShapes"]], Positive],
+        MatchQ[solved["InputShapes"], {{___} ...}],
+        AllTrue[Catenate[solved["InputShapes"]], indexExtentQ],
         Length[solved["InputShapes"]] === Length[solved["Normalized"]["Inputs"]],
         AssociationQ[solved["AxisSizes"]],
         Keys[solved["AxisSizes"]] === Keys[solved["Normalized"]["Axes"]],
-        MatchQ[Values[solved["AxisSizes"]], {___Integer}],
-        AllTrue[solved["AxisSizes"], Positive],
-        MatchQ[solved["OutputShapes"], {{___Integer}}],
-        AllTrue[First[solved["OutputShapes"]], Positive],
+        AllTrue[Values[solved["AxisSizes"]], indexExtentQ],
+        MatchQ[solved["OutputShapes"], {{___}}],
+        AllTrue[First[solved["OutputShapes"]], indexExtentQ],
         MatchQ[solved["Constraints"], {___Association}]
     ]
 

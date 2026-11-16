@@ -48,9 +48,10 @@ indexAxisNames[normalized_Association, ids_List] := Map[Function[id, indexAxisLa
    other axis the output does not carry.
 
    An input frame is NOT duplicate-free: an axis repeated within one operand
-   occurs twice and is resolved into a trace by the plan's self-contraction
-   step.  An output frame is duplicate-free, since a repeated output axis was
-   already declined at normalization.
+   occurs there more than once, and the plan reads it off that operand's
+   diagonal, as a trace in its self-contraction step or through the slot groups
+   of its contraction.  An output frame repeats an axis only where
+   "IndexMultiplicity" -> True admitted it at normalization, as a tensor power.
 
    The path of every surviving input occurrence is kept beside its frame
    position, because "Targets" is keyed by path: an occurrence is what a target
@@ -94,12 +95,15 @@ indexFrames[normalized_Association] :=
    that assigns it, so an effect that exists is admissible and the analysis
    carries no list of violations.
 
-   The branches are ordered from the most local evidence outwards.  Three
-   occurrences in one operand is a generalized diagonal with no lowering here;
-   two in one operand and any elsewhere mixes a trace with a contraction, which
-   the pairwise trace cannot express; two in one operand and kept on the output
-   is the diagonal "ii->i", which is declined by name rather than answered with
-   row sums.  What survives is the trace, the carry and the contraction.
+   Exactly two occurrences in one operand and none elsewhere, dropped, is the
+   trace, which the plan takes on the operand before anything else touches it.
+   Every other repeat within one operand is read through the contraction's slot
+   groups: kept on the output it is a carried axis read off the operand's
+   diagonal over the repeated slots - "ii->i" as einsum reads it, rather than
+   EinsteinSummation's row sums - and dropped it is a contracted axis summed
+   over that diagonal together with every other slot carrying it.  The one
+   repeat declined is a diagonal the output repeats as well, "ii->ii", which
+   would read as both a diagonal and a tensor power and names neither.
 
    A "Contracted" axis with ONE occurrence is not a separate effect: an axis the
    output drops is summed over every slot that carries it, and one slot is the
@@ -110,13 +114,10 @@ indexClassifyAxis[normalized_Association, id_Integer, inputs_List, outputs_List]
         Which[
             inputs === {},
                 <|"Effect" -> "Broadcast", "Axis" -> id, "Outputs" -> outputs|>,
-            repeat >= 3 || (repeat === 2 && Length[inputs] > 2),
-                indexFail[ArrayIndexPlan, "occurrences",
-                    {indexAxisLabel[normalized, id], Length[inputs]}, indexAxisSource[normalized, id]],
-            repeat === 2 && outputs =!= {},
+            repeat >= 2 && Length[outputs] > 1,
                 indexFail[ArrayIndexPlan, "diagonal",
                     {indexAxisLabel[normalized, id]}, indexAxisSource[normalized, id]],
-            repeat === 2,
+            repeat === 2 && Length[inputs] === 2 && outputs === {},
                 <|"Effect" -> "SelfContracted", "Axis" -> id, "Inputs" -> inputs|>,
             outputs =!= {},
                 <|"Effect" -> "Carried", "Axis" -> id, "Inputs" -> inputs, "Outputs" -> outputs|>,
@@ -313,9 +314,10 @@ indexEmit[step_String, inputs_List, output_Integer, own_Association, frame_List,
    is not the identity, which is why a pure permutation comes out as a single
    ArrayTranspose and a pure split as a single ReshapeArray.
 
-   No operand is ever lifted into a common frame.  An axis two operands share
-   and the output keeps - a batch index - is a diagonal, which a contraction
-   group alone cannot spell, and it is spelled with a DELTA in the contraction:
+   No operand is ever lifted into a common frame.  An axis two slots carry and
+   the output keeps - a batch index across operands, or a diagonal within one -
+   is a diagonal, which a contraction group alone cannot spell, and it is
+   spelled with a DELTA in the contraction:
    one slot tied to each slot that carries the axis, and one slot left free to
    carry it to the output.  ArrayContract contracts a delta by identifying the
    slots it ties, so the batch index costs what the result costs, where lifting
@@ -369,9 +371,11 @@ indexExecutionPlan[analysis_Association, solved_Association] :=
             {k, n}
         ];
 
-        (* 2.  Self-contraction.  A trace is taken before anything else touches
-               the operand, so every frame is duplicate-free from here on and
-               the contraction never sees a repeated slot of one operand. *)
+        (* 2.  Self-contraction.  A trace - two occurrences in one operand,
+               none elsewhere, dropped - is taken before anything else touches
+               the operand.  Every other repeat stays in its frame for the
+               contraction, whose slot groups and deltas read it off the
+               operand's diagonal. *)
         traces = GroupBy[
             Cases[effects, KeyValuePattern["Effect" -> "SelfContracted"]],
             Function[effect, effect["Inputs"][[1, 1]]],
@@ -394,9 +398,11 @@ indexExecutionPlan[analysis_Association, solved_Association] :=
                frames, and every axis the output does not carry becomes one
                ascending group of the slots that carry it: one slot is a sum,
                two an ordinary contraction, three or more the hyperedge a
-               pairwise contractor cannot express.  An axis the output carries
-               and two or more slots supply is a batch index, and gets a delta
-               of one slot more than it has occurrences: each occurrence is
+               pairwise contractor cannot express, or a diagonal of one operand
+               summed with the slots of others.  An axis the output carries and
+               two or more slots supply - a batch index across operands, a kept
+               diagonal within one - gets a delta of one slot more than it has
+               occurrences: each occurrence is
                grouped with a slot of the delta, and the last slot is free and
                carries the axis on.  The deltas come FIRST in the node, so the
                batch axes lead the result, which is where a batch product keeps
@@ -526,7 +532,7 @@ indexExecutionPlan[analysis_Association, solved_Association] :=
    a well-formed value and a catch-all that answers False, so the caller never
    has to guard the call. *)
 
-indexDimensionsQ[dims_] := MatchQ[dims, {___Integer}] && AllTrue[dims, Positive]
+indexDimensionsQ[dims_] := ListQ[dims] && AllTrue[dims, indexExtentQ]
 
 indexPermutationQ[perm_] := MatchQ[perm, {___Integer}] && Sort[perm] === Range[Length[perm]]
 
@@ -542,7 +548,7 @@ indexGroupsQ[_] := False
 (* A batch delta ties every slot it has, all of one extent: one slot for each
    occurrence of the batch axis, two or more, and the free one. *)
 indexDeltasQ[deltas_List] :=
-    AllTrue[deltas, Function[delta, MatchQ[delta, {_Integer, _, __}] && indexDimensionsQ[delta] && SameQ @@ delta]]
+    AllTrue[deltas, Function[delta, MatchQ[delta, {_, _, __}] && indexDimensionsQ[delta] && SameQ @@ delta]]
 
 indexDeltasQ[_] := False
 

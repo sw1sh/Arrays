@@ -575,6 +575,189 @@ deltaContract[arrays_List, c_] := Module[
     If[structure["Groups"] === {}, values, deltaEmbed[values, structure["SlotOf"], structure["FreeDims"]]]
 ]
 
+
+(* === the batch pair ===
+
+   A tensor network contracts two operands at a step, and a step that keeps a
+   label both operands carry - a batch index, which a diagonal-reduced circuit
+   is full of - reaches here as a node of two dense operands and one delta per
+   kept label: each delta ties one slot of either operand and carries the label
+   on from its free slot, and every other group pairs one slot of each operand.
+   That shape is one batched product.  Each operand is permuted to [batch, own,
+   summed] and [batch, summed, other], reshaped to three levels, multiplied
+   block by block and reshaped back.  The delta route below reads every delta
+   and builds its classes on every call to arrive at that same layout, which
+   for a node of a dozen binary batch labels costs more than the arithmetic;
+   here the layout is worked out once per shape and kept, and a call costs a
+   key, a lookup and the arithmetic.
+
+   The kernel follows the blocks.  With nothing summed each block is an outer
+   product, which a broadcast Times makes with no Dot per block, the operands
+   expanded first when there are many short blocks; blocks of at most
+   $batchBroadcastSize entries are one broadcast multiply summed over the
+   shared level; larger blocks are one Dot each.  Every step is the operands'
+   own arithmetic, so a packed pair stays packed and an exact one exact.  A
+   SparseArray, a scalar factor, a delta of any other form and a group of any
+   other shape take the delta route, whose container rule governs there. *)
+
+$batchPairCache = <||>;
+
+$batchBroadcastSize = 16;
+
+batchDeltaQ[(Inactive[SymbolicDeltaProductArray] | SymbolicDeltaProductArray)[{n_Integer, n_Integer, n_Integer}, {{1, 2, 3}}]] :=
+    Positive[n]
+
+batchDeltaQ[_] := False
+
+(* The shape of an operand as the layout reads it: a delta is itself, a dense
+   array its dimensions, and anything else stops the route. *)
+batchShape[d_ ? batchDeltaQ] := d
+
+batchShape[a_List] := If[Developer`PackedArrayQ[a] || ArrayQ[a], Dimensions[a], None]
+
+batchShape[_] := None
+
+batchPairContract[arrays_List, c_] := Module[{shapes, layout},
+    If[ Length[arrays] < 3 || ! AnyTrue[arrays, batchDeltaQ], Return[None, Module]];
+    shapes = Map[batchShape, arrays];
+    If[ MemberQ[shapes, None], Return[None, Module]];
+    layout = Lookup[
+        $batchPairCache,
+        Key[{shapes, c}],
+        With[{computed = batchPairLayout[shapes, c]},
+            If[Length[$batchPairCache] >= 512, $batchPairCache = <||>];
+            $batchPairCache[{shapes, c}] = computed
+        ]
+    ];
+    If[layout === None, None, batchPairApply[layout, arrays]]
+]
+
+(* Slots are numbered across the node as ArrayContract numbers them, and the
+   layout is None unless every group has the batch pair's shape: a delta's two
+   tied slots on the two operands, one on each, and every other group one slot
+   of each operand, with every extent matching and none of them zero.  The
+   result's levels are the free slots in node order, which with the deltas
+   first is [batch, own, other] already; any other order is one transpose. *)
+batchPairLayout[shapes_List, c_] := Module[
+    {partners, deltas, ranks, offsets, total, owner, local, dimOf, ties, summedPairs, a, b,
+        batchA, batchB, batchDims, ownA, otherB, summedA, summedB, free, kernelIndex, final,
+        orderA, orderB, nb, na, ns, nf, kernel},
+    If[ ! MatchQ[c, {{__Integer ? Positive} ...}] || ! DuplicateFreeQ[Flatten[c]], Return[None, Module]];
+    partners = Flatten[Position[shapes, _List, {1}, Heads -> False]];
+    deltas = Complement[Range[Length[shapes]], partners];
+    If[ Length[partners] =!= 2, Return[None, Module]];
+    {a, b} = partners;
+    ranks = Map[If[ListQ[#], Length[#], 3] &, shapes];
+    offsets = Most[Prepend[Accumulate[ranks], 0]];
+    total = Total[ranks];
+    If[ Max[Flatten[c], 0] > total, Return[None, Module]];
+    owner = Catenate[MapIndexed[ConstantArray[First[#2], #1] &, ranks]];
+    local = Catenate[Map[Range, ranks]];
+    dimOf = Catenate[Map[If[ListQ[#], #, First[#]] &, shapes]];
+    If[ MemberQ[dimOf, 0], Return[None, Module]];
+    (* each delta's ties, keyed by delta, and the pairs that sum *)
+    ties = AssociationMap[{} &, deltas];
+    summedPairs = {};
+    Do[
+        Which[
+            Length[g] =!= 2, Return[None, Module],
+            MemberQ[deltas, owner[[g[[1]]]]] && MemberQ[partners, owner[[g[[2]]]]],
+                ties[owner[[g[[1]]]]] = Append[ties[owner[[g[[1]]]]], g],
+            MemberQ[deltas, owner[[g[[2]]]]] && MemberQ[partners, owner[[g[[1]]]]],
+                ties[owner[[g[[2]]]]] = Append[ties[owner[[g[[2]]]]], Reverse[g]],
+            Sort[owner[[g]]] === Sort[{a, b}],
+                AppendTo[summedPairs, If[owner[[g[[1]]]] === a, g, Reverse[g]]],
+            True, Return[None, Module]
+        ],
+        {g, c}
+    ];
+    (* a delta ties one slot of each operand and keeps one free *)
+    If[ ! AllTrue[deltas, Function[k, Length[ties[k]] === 2 && Sort[owner[[ties[k][[All, 2]]]]] === Sort[{a, b}]]],
+        Return[None, Module]
+    ];
+    batchA = Map[Function[k, local[[SelectFirst[ties[k][[All, 2]], owner[[#]] === a &]]]], deltas];
+    batchB = Map[Function[k, local[[SelectFirst[ties[k][[All, 2]], owner[[#]] === b &]]]], deltas];
+    batchDims = Map[Function[k, dimOf[[offsets[[k]] + 1]]], deltas];
+    summedA = local[[summedPairs[[All, 1]]]];
+    summedB = local[[summedPairs[[All, 2]]]];
+    If[ dimOf[[offsets[[a]] + batchA]] =!= batchDims || dimOf[[offsets[[b]] + batchB]] =!= batchDims ||
+            dimOf[[offsets[[a]] + summedA]] =!= dimOf[[offsets[[b]] + summedB]],
+        Return[None, Module]
+    ];
+    ownA = Complement[Range[ranks[[a]]], batchA, summedA];
+    otherB = Complement[Range[ranks[[b]]], batchB, summedB];
+    (* the result's levels are the free slots in node order *)
+    free = Complement[Range[total], Flatten[c]];
+    kernelIndex = Map[
+        Function[slot, With[{k = owner[[slot]]},
+            Which[
+                MemberQ[deltas, k], FirstPosition[deltas, k][[1]],
+                k === a, Length[deltas] + FirstPosition[ownA, local[[slot]]][[1]],
+                True, Length[deltas] + Length[ownA] + FirstPosition[otherB, local[[slot]]][[1]]
+            ]
+        ]],
+        free
+    ];
+    If[ Sort[kernelIndex] =!= Range[Length[deltas] + Length[ownA] + Length[otherB]], Return[None, Module]];
+    final = If[kernelIndex === Range[Length[kernelIndex]], None, Ordering[kernelIndex]];
+    orderA = Join[batchA, ownA, summedA];
+    orderB = Join[batchB, summedB, otherB];
+    {nb, na, ns, nf} = Map[Times @@ # &, {batchDims, dimOf[[offsets[[a]] + ownA]], dimOf[[offsets[[a]] + summedA]], dimOf[[offsets[[b]] + otherB]]}];
+    kernel = Which[ns === 1, batchOuter, na ns nf <= $batchBroadcastSize, batchBroadcast, True, batchDot];
+    (* a list rather than an association: a call reads every field, and
+       destructuring it once is the cheaper read at the sizes this route is for *)
+    {
+        a, b,
+        If[orderA === Range[ranks[[a]]], None, Ordering[orderA]],
+        If[orderB === Range[ranks[[b]]], None, Ordering[orderB]],
+        If[kernel === batchOuter, {nb, na}, {nb, na, ns}],
+        If[kernel === batchOuter, {nb, nf}, {nb, ns, nf}],
+        kernel, na, nf,
+        Join[batchDims, dimOf[[offsets[[a]] + ownA]], dimOf[[offsets[[b]] + otherB]]],
+        final
+    }
+]
+
+(* ArrayReshape copies packed data even when the shape already agrees. *)
+batchReshape[t_, shape_] := If[Dimensions[t] === shape, t, ArrayReshape[t, shape]]
+
+batchPairApply[{a_, b_, permA_, permB_, shapeA_, shapeB_, kernel_, na_, nf_, dims_, final_}, arrays_List] :=
+    Module[{x = arrays[[a]], y = arrays[[b]], product},
+        If[permA =!= None, x = Transpose[x, permA]];
+        If[permB =!= None, y = Transpose[y, permB]];
+        product = batchReshape[kernel[batchReshape[x, shapeA], batchReshape[y, shapeB], na, nf], dims];
+        If[final === None, product, Transpose[product, final]]
+    ]
+
+batchDot[x_, y_, _, _] := Developer`ToPackedArray[MapThread[Dot, {x, y}]]
+
+(* Row-wise outer products of x {nb, na} and y {nb, nf}.  A side with one entry
+   per block scales the other's rows; past 4096 blocks of at most 16 entries the
+   operands are expanded to the full shape first, one Times over the lot being
+   cheaper than threading a short row over each block. *)
+batchOuter[x_, y_, na_, nf_] := Which[
+    na nf <= 16 && Length[x] >= 4096,
+        Which[
+            na === 1 && nf === 1, Flatten[x] * Flatten[y],
+            na === 1, Transpose[ConstantArray[Flatten[x], nf]] * y,
+            nf === 1, x * Transpose[ConstantArray[Flatten[y], na]],
+            True, Transpose[ConstantArray[x, nf], {3, 1, 2}] * Transpose[ConstantArray[y, na], {2, 1, 3}]
+        ],
+    na === 1, Flatten[x] * y,
+    nf === 1, x * Flatten[y],
+    True, x * Transpose[ConstantArray[y, na], {2, 1, 3}]
+]
+
+(* x {nb, na, ns} and y {nb, ns, nf} broadcast to {nb, na, ns, nf} and summed
+   over ns, which beats a Dot per block up to blocks of $batchBroadcastSize
+   entries. *)
+batchBroadcast[x_, y_, na_, nf_] := Total[
+    Transpose[ConstantArray[x, nf], {4, 1, 2, 3}] * Transpose[ConstantArray[y, na], {2, 1, 3, 4}],
+    {3}
+]
+
+contractJoin[arrays_, c_] := With[{r = batchPairContract[arrays, c]}, r /; r =!= None]
+
 contractJoin[arrays_, c_] := With[{r = deltaContract[arrays, c]}, r /; ! MissingQ[r]]
 
 contractJoin[arrays_, c_] := contractJoin[Replace[arrays, a_ ? inactiveDeltaQ :> activeDelta[a], {1}], c] /;

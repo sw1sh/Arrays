@@ -365,7 +365,11 @@ Hadamard, row and column scaling, a kept hyperedge — needs that axis carried
 rather than summed, which no slot group spells. It is a delta among the
 operands: `ArrayContract` contracts a delta by identifying the slots it ties,
 so the batch index is multiplied block by block at the cost of the result, and
-an elementwise product or a scaling is a single `Times`. The delta is written
+an elementwise product or a scaling is a single `Times`. Two dense operands
+sharing kept labels - a batch pair, the commonest step of a tensor network -
+are one batched product whose layout `ArrayContract` works out once per shape
+and keeps: the general delta route reads every delta on every call, which for
+a dozen binary batch labels costs more than the arithmetic. The delta is written
 `Inactive[SymbolicDeltaProductArray]` in the plan because the evaluator unpacks
 a packed array beside an active one, and the deltas come first in the node, so
 the batch axes lead the result: that is the layout a batch product keeps and

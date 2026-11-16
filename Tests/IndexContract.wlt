@@ -416,6 +416,93 @@ VerificationTest[
 EndTestSection[]
 
 
+BeginTestSection["indexcontract - batch pairs"]
+
+(* Two dense operands sharing kept labels are one batched product, laid out
+   once per shape: each side permuted to [batch, own, summed] and
+   [batch, summed, other], multiplied block by block, and reshaped back.  The
+   tests pin each kernel against a sum written out entry by entry, with the
+   batch labels in a different order on each side. *)
+VerificationTest[
+    With[{a = ArrayReshape[Range[36], {2, 3, 2, 3}], b = ArrayReshape[Range[36] - 7, {3, 2, 3, 2}]},
+        ArrayIndexContract["b1 b2 a s, s f b2 b1 -> b1 b2 a f", {a, b}] ===
+            Table[Sum[a[[b1, b2, x, s]] b[[s, f, b2, b1]], {s, 3}], {b1, 2}, {b2, 3}, {x, 2}, {f, 2}]
+    ],
+    True,
+    TestID -> "indexcontract-batch-pair-small-blocks-broadcast"
+]
+
+VerificationTest[
+    With[{a = ArrayReshape[Range[96], {2, 4, 3, 4}], b = ArrayReshape[Range[120] - 50, {3, 5, 4, 2}]},
+        ArrayIndexContract["b1 a s b2, s f b2 b1 -> b1 b2 a f", {a, b}] ===
+            Table[Sum[a[[b1, x, s, b2]] b[[s, f, b2, b1]], {s, 3}], {b1, 2}, {b2, 4}, {x, 4}, {f, 5}]
+    ],
+    True,
+    TestID -> "indexcontract-batch-pair-large-blocks-dot"
+]
+
+(* With nothing summed a block is an outer product, a row scaling or an
+   elementwise product, and past 4096 blocks of at most 16 entries the operands
+   are expanded before one Times. *)
+VerificationTest[
+    With[{a = ArrayReshape[Range[24], {4, 3, 2}], b = ArrayReshape[Range[48] + 1, {4, 4, 3}],
+          m = ArrayReshape[Range[32] + 1, {4, 8}], v = Range[4] - 2},
+        {
+            ArrayIndexContract["b1 b2 a, b1 f b2 -> b1 b2 a f", {a, b}] ===
+                Table[a[[b1, b2, x]] b[[b1, f, b2]], {b1, 4}, {b2, 3}, {x, 2}, {f, 4}],
+            ArrayIndexContract["b, b f -> b f", {v, m}] === v m,
+            ArrayIndexContract["b a, b -> b a", {m, v}] === m v,
+            ArrayIndexContract["b, b -> b", {v, v^2}] === v^3
+        }
+    ],
+    {True, True, True, True},
+    TestID -> "indexcontract-batch-pair-nothing-summed"
+]
+
+VerificationTest[
+    With[{a = ArrayReshape[Mod[Range[4096 2], 7], {4096, 2}], b = ArrayReshape[Mod[Range[4096 3], 5], {4096, 3}]},
+        {
+            ArrayIndexContract["b a, b f -> b a f", {a, b}] === Table[a[[k, x]] b[[k, f]], {k, 4096}, {x, 2}, {f, 3}],
+            ArrayIndexContract["b, b f -> b f", {a[[All, 1]], b}] === a[[All, 1]] b,
+            ArrayIndexContract["b, b -> b", {a[[All, 1]], b[[All, 1]]}] === a[[All, 1]] b[[All, 1]]
+        }
+    ],
+    {True, True, True},
+    TestID -> "indexcontract-batch-pair-many-short-blocks"
+]
+
+(* Every step is the operands' own arithmetic: a packed pair stays packed in
+   each kernel, exact and big integers stay exact, and symbolic entries contract
+   as expressions. *)
+VerificationTest[
+    With[{a = Developer`ToPackedArray[N[ArrayReshape[Range[36], {2, 3, 2, 3}]]], b = Developer`ToPackedArray[N[ArrayReshape[Range[36], {3, 2, 3, 2}]]],
+          c = Developer`ToPackedArray[N[ArrayReshape[Range[96], {2, 4, 3, 4}]]], d = Developer`ToPackedArray[N[ArrayReshape[Range[120], {3, 5, 4, 2}]]]},
+        Developer`PackedArrayQ /@ {
+            ArrayIndexContract["b1 b2 a s, s f b2 b1 -> b1 b2 a f", {a, b}],
+            ArrayIndexContract["b1 a s b2, s f b2 b1 -> b1 b2 a f", {c, d}],
+            ArrayIndexContract["b1 b2 a s, b1 b2 f s -> b1 b2 a f s", {a, a}]
+        }
+    ],
+    {True, True, True},
+    TestID -> "indexcontract-batch-pair-keeps-packed-operands-packed"
+]
+
+VerificationTest[
+    With[{a = ArrayReshape[10^20 + Range[36], {2, 3, 2, 3}], b = ArrayReshape[Range[36] / 7, {3, 2, 3, 2}],
+          x = Array[xe, {2, 2, 2}], y = Array[ye, {2, 2, 2}]},
+        {
+            ArrayIndexContract["b1 b2 a s, s f b2 b1 -> b1 b2 a f", {a, b}] ===
+                Table[Sum[a[[b1, b2, u, s]] b[[s, f, b2, b1]], {s, 3}], {b1, 2}, {b2, 3}, {u, 2}, {f, 2}],
+            Union[Flatten[Expand[ArrayIndexContract["b a s, b s f -> b a f", {x, y}] - MapThread[Dot, {x, y}]]]]
+        }
+    ],
+    {True, {0}},
+    TestID -> "indexcontract-batch-pair-exact-and-symbolic-entries"
+]
+
+EndTestSection[]
+
+
 BeginTestSection["indexcontract - Rule spelling"]
 
 (* RuleDelayed is canonical because it holds the output shapes.  Rule evaluates

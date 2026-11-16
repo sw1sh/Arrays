@@ -1323,4 +1323,18 @@ VerificationTest[
     TestID -> "structural-symbolic-extent-delta-stays-inert"
 ]
 
+(* A batch pair handed to ArrayContract with its delta after the operands comes
+   out in the node's free-slot order, [own, other, batch] here, which the
+   batched product reaches by one transpose. *)
+VerificationTest[
+    With[{a = ArrayReshape[Range[12], {2, 3, 2}], b = ArrayReshape[Range[16], {2, 2, 4}]},
+        ArrayContract[
+            Inactive[TensorProduct][a, b, Inactive[SymbolicDeltaProductArray][{2, 2, 2}, {{1, 2, 3}}]],
+            {{1, 7}, {3, 4}, {5, 8}}
+        ] === Table[Sum[a[[k, x, s]] b[[s, k, f]], {s, 2}], {x, 3}, {f, 4}, {k, 2}]
+    ],
+    True,
+    TestID -> "structural-batch-pair-in-any-slot-order"
+]
+
 EndTestSection[]

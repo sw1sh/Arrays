@@ -153,6 +153,25 @@ indexStepExpression[step : KeyValuePattern["Step" -> "Contract"], ins : {__Hold}
         }
     ]
 
+(* Inactive, a contraction is written as plainly as the tree allows, for a
+   reader rather than for an evaluator: with no group it is the product itself,
+   an outer product or a tensor power, and a lone operand under a contraction
+   needs no product around it.  A scalar operand is a factor of the product,
+   written first so the product reads as a scaling, which moves no slot, since a
+   scalar has none. *)
+indexStepExpression[step : KeyValuePattern["Step" -> "Contract"], ins : {__Hold}, True, ranks_List] :=
+    Module[{deltas = Map[indexDeltaExpression[#, True] &, Lookup[step, "Deltas", {}]], factors},
+        factors = Join[Pick[ins, ranks, 0], deltas, Pick[ins, Positive /@ ranks]];
+        Which[
+            step["Groups"] === {} && Length[factors] === 1, First[factors],
+            step["Groups"] === {}, indexHoldApply[Inactive[TensorProduct], factors],
+            Length[factors] === 1, indexHoldApply[Inactive[ArrayContract], {First[factors], indexHeldValue[step["Groups"]]}],
+            True, indexHoldApply[Inactive[ArrayContract], {indexHoldApply[Inactive[TensorProduct], factors], indexHeldValue[step["Groups"]]}]
+        ]
+    ]
+
+indexStepExpression[step_, ins_, inactive_, _List] := indexStepExpression[step, ins, inactive]
+
 
 (* Registers 1 .. n hold the operands as given and each step writes one fresh
    register, so the walk is a single forward pass: a step's expression is looked
@@ -171,12 +190,21 @@ indexStepExpression[step : KeyValuePattern["Step" -> "Contract"], ins : {__Hold}
    vectors of ones, and a product of scalars as Inactive[Times].  Applied to the
    operands it gives a tree whose ArrayDimensions is the result's at every node,
    and which ArrayMaterialize computes - the deferred contraction a tensor
-   network carries. *)
+   network carries.  The rank of every register is read alongside, off the
+   operand dimensions and each step's own, since the inactive contraction writes
+   its scalar operands apart from the rest. *)
 
-indexPlanExpression[plan_Association, inactive_ : False] := Module[{registers = <||>},
-    Do[registers[k] = indexSlotExpression[k], {k, Length[plan["InputDimensions"]]}];
+indexPlanExpression[plan_Association, inactive_ : False] := Module[{registers = <||>, ranks = <||>},
     Do[
-        registers[step["Output"]] = indexStepExpression[step, Lookup[registers, step["Inputs"]], TrueQ[inactive]],
+        registers[k] = indexSlotExpression[k];
+        ranks[k] = Length[plan["InputDimensions"][[k]]],
+        {k, Length[plan["InputDimensions"]]}
+    ];
+    Do[
+        registers[step["Output"]] = indexStepExpression[
+            step, Lookup[registers, step["Inputs"]], TrueQ[inactive], Lookup[ranks, step["Inputs"]]
+        ];
+        ranks[step["Output"]] = Length[step["Dimensions"]],
         {step, plan["Steps"]}
     ];
     Replace[registers[plan["Result"]], Hold[body_] :> Function[body]]

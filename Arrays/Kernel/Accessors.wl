@@ -191,6 +191,10 @@ deferredDeltaContractions[leaf_] := leaf
    are these.  Shared rather than restated, so the two routes cannot drift. *)
 deferredActivate[expr_] := Activate[deferredScaleOut[expr], $inactiveNodeHeads]
 
+(* A product of scalars - the inactive result of an index contraction whose
+   operands all have rank 0 - has no array to defer, and it multiplies out. *)
+ArrayMaterialize[Inactive[Times][xs___]] /; AllTrue[{xs}, ! ArrayContainerQ[#] && ArrayRank[#] === 0 &] := Times[xs]
+
 ArrayMaterialize[a_ ? ArraySymbolicQ] := a
 
 

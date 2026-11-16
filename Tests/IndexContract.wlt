@@ -893,11 +893,39 @@ VerificationTest[
             check["ij,->ij", {$m, 3}],
             check["ib,jb,kb->ijkb", {$m, $m, $m}],
             check["i->ii", {{1, 2}}, "IndexMultiplicity" -> True],
-            check["i,i->i", {{1, 2}, {3, 4, 5}}, "DimensionMismatch" -> "Pad"]
+            check["i,i->i", {{1, 2}, {3, 4, 5}}, "DimensionMismatch" -> "Pad"],
+            check["i,j->ij", {{1, 2}, {3, 4, 5}}],
+            check[{{}, {}}, {5, 7}],
+            check[{{}, {i, j}, {j, k}} :> {{i, k}}, {2, $m, $id}]
         }
     ],
     {True},
     TestID -> "indexcontract-inactive-tree-has-the-shape-and-the-value"
+]
+
+(* The tree is written as plainly as it allows: with nothing contracted it is
+   the product itself, an outer product or a tensor power; a lone operand under
+   a contraction stands with no product around it; a scalar operand is the
+   product's first factor; and operands that are all scalars are an inactive
+   Times. *)
+VerificationTest[
+    {
+        ArrayIndexContract["i,j->ij", {{1, 2}, {3, 4, 5}}, "Inactive" -> True],
+        ArrayIndexContract["i->ii", {{1, 2}}, "Inactive" -> True, "IndexMultiplicity" -> True],
+        ArrayIndexContract["ii", {$m}, "Inactive" -> True],
+        ArrayIndexContract[{{}, {i, j}}, {3, $m}, "Inactive" -> True],
+        ArrayIndexContract[{{}, {i, j}, {j, k}} :> {{i, k}}, {2, $m, $id}, "Inactive" -> True],
+        ArrayIndexContract[{{}, {}}, {5, 7}, "Inactive" -> True]
+    },
+    {
+        Inactive[TensorProduct][{1, 2}, {3, 4, 5}],
+        Inactive[TensorProduct][{1, 2}, {1, 2}],
+        Inactive[ArrayContract][$m, {{1, 2}}],
+        Inactive[TensorProduct][3, $m],
+        Inactive[ArrayContract][Inactive[TensorProduct][2, $m, $id], {{2, 3}}],
+        Inactive[Times][5, 7]
+    },
+    TestID -> "indexcontract-inactive-tree-is-written-plainly"
 ]
 
 VerificationTest[

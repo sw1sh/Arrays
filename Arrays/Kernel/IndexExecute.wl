@@ -2,6 +2,9 @@ Package["Wolfram`Arrays`"]
 
 PackageScope[indexPlanExpression]
 PackageScope[indexExecutePlan]
+PackageScope[indexExecuteReduction]
+PackageScope[indexExecuteApplication]
+PackageScope[indexNativeOperands]
 
 
 (* === the lowered expression ===
@@ -74,6 +77,13 @@ indexDeltaExpression[dims_List, inactive_] := With[{d = dims, groups = {Range[Le
     If[inactive, Hold[SymbolicDeltaProductArray[d, groups]], Hold[Inactive[SymbolicDeltaProductArray][d, groups]]]
 ]
 
+(* A scalar lowered onto output unit axes has no array to reshape, and is
+   repeated once along each of them instead.  An empty frame beside a shape that
+   is not empty says so: a frame has one entry for every dimension the register
+   being read has. *)
+indexStepExpression[KeyValuePattern[{"Step" -> "Reshape", "Frame" -> {}, "Dimensions" -> dims : {__}}], {in_Hold}, inactive_] :=
+    indexSpreadExpression[in, dims, inactive]
+
 indexStepExpression[step : KeyValuePattern["Step" -> "Reshape"], {in_Hold}, inactive_] :=
     indexHoldApply[If[inactive, Inactive[ArrayReshape], ReshapeArray], {in, indexHeldValue[step["Dimensions"]]}]
 
@@ -115,42 +125,55 @@ indexStepExpression[step : KeyValuePattern["Step" -> "Transpose"], {in_Hold}, in
    coerces a value, and that returns a SparseArray, an exact result, an inert
    node and a lazy container exactly as the product made it.
 
-   A RANK-0 register takes ConstantArray instead, and the step's own shape says
-   when: the frame it writes is the frame it read plus the axes it spreads, so a
-   frame as long as the size list is a frame that was empty. *)
-indexStepExpression[step : KeyValuePattern["Step" -> "Broadcast"], {in_Hold}, inactive_] :=
-    Which[
-        inactive,
-            indexHoldApply[Inactive[TensorProduct], Join[{in}, Map[indexOnesExpression, step["Sizes"]]]],
-        Length[step["Frame"]] === Length[step["Sizes"]],
-            indexHoldApply[ConstantArray, {in, indexHeldValue[step["Sizes"]]}],
-        True,
-            indexHoldApply[
-                Developer`ToPackedArray,
-                {
-                    indexHoldApply[
-                        ArrayContract,
-                        {
-                            indexHoldApply[Inactive[TensorProduct], Join[{in}, Map[indexOnesExpression, step["Sizes"]]]],
-                            indexHeldValue[{}]
-                        }
-                    ]
-                }
-            ]
+   A rank-0 register is spread the same way, a factor of the product with no
+   slot of its own: ConstantArray would make a list of an inert scalar, which is
+   an explicit array of expressions and no longer the tree ArrayMaterialize
+   computes. *)
+indexSpreadExpression[in_Hold, sizes_List, inactive_] :=
+    With[{node = indexHoldApply[Inactive[TensorProduct], Join[{in}, Map[indexOnesExpression, sizes]]]},
+        If[ inactive,
+            node,
+            indexHoldApply[Developer`ToPackedArray, {indexHoldApply[ArrayContract, {node, indexHeldValue[{}]}]}]
+        ]
     ]
 
-(* A multiply takes the operands of a descriptor that are all scalars, which
-   have nothing to contract and no frame to align. *)
-indexStepExpression[KeyValuePattern["Step" -> "Multiply"], ins : {__Hold}, inactive_] :=
-    indexHoldApply[If[inactive, Inactive[Times], Times], ins]
+indexStepExpression[step : KeyValuePattern["Step" -> "Broadcast"], {in_Hold}, inactive_] :=
+    indexSpreadExpression[in, step["Sizes"], inactive]
 
+(* A multiply takes the operands of a descriptor that are all scalars, which
+   have nothing to contract and no frame to align.  Inactive it is the tensor
+   product of them, the product the shape functions and ArrayMaterialize read. *)
+indexStepExpression[KeyValuePattern["Step" -> "Multiply"], ins : {__Hold}, inactive_] :=
+    indexHoldApply[If[inactive, Inactive[TensorProduct], Times], ins]
+
+(* A "Scale" is a rank-0 operand the plan itself supplies, and takes the place
+   one has: a factor of the node after the operands. *)
 indexStepExpression[step : KeyValuePattern["Step" -> "Contract"], ins : {__Hold}, inactive_] :=
     indexHoldApply[
         If[inactive, Inactive[ArrayContract], ArrayContract],
         {
-            indexHoldApply[Inactive[TensorProduct], Join[Map[indexDeltaExpression[#, inactive] &, Lookup[step, "Deltas", {}]], ins]],
+            indexHoldApply[
+                Inactive[TensorProduct],
+                Join[
+                    Map[indexDeltaExpression[#, inactive] &, Lookup[step, "Deltas", {}]],
+                    ins,
+                    Map[indexHeldValue, Lookup[{step}, "Scale", Nothing]]
+                ]
+            ],
             indexHeldValue[step["Groups"]]
         }
+    ]
+
+(* A reduction and an application call a function on the blocks of explicit
+   arrays, which is arithmetic over elements and not a structural primitive, so
+   each is one call of the kernel that does it (IndexBlocks.wl). *)
+indexStepExpression[step : KeyValuePattern["Step" -> "Reduce"], {in_Hold}, _] :=
+    indexHoldApply[indexReduceBlocks, {indexHeldValue[step["Reducer"]], in, indexHeldValue[step["Kept"]]}]
+
+indexStepExpression[step : KeyValuePattern["Step" -> "Apply"], ins : {__Hold}, _] :=
+    indexHoldApply[
+        indexApplyBlocks,
+        Join[Map[indexHeldValue, Lookup[step, {"Function", "Batch", "Layouts", "Block"}]], ins]
     ]
 
 (* Inactive, a contraction is written as plainly as the tree allows, for a
@@ -186,8 +209,8 @@ indexStepExpression[step_, ins_, inactive_, _List] := indexStepExpression[step, 
    and shapes: Inactive[ArrayContract] over an Inactive[TensorProduct] of the
    operands, a batch index's delta among them as the SymbolicDeltaProductArray
    whose dimensions the product reads, Inactive[Transpose] and
-   Inactive[ArrayReshape], a broadcast as the Inactive[TensorProduct] with
-   vectors of ones, and a product of scalars as Inactive[Times].  Applied to the
+   Inactive[ArrayReshape], and a broadcast as the Inactive[TensorProduct] with
+   vectors of ones.  Applied to the
    operands it gives a tree whose ArrayDimensions is the result's at every node,
    and which ArrayMaterialize computes - the deferred contraction a tensor
    network carries.  The rank of every register is read alongside, off the
@@ -299,9 +322,9 @@ indexUnitsOff[operands_List] := With[{units = Map[indexOperandUnit, operands]},
     ]
 ]
 
-indexUnitsOn[result_, {}] := result
+indexUnitsOn[result_, {}, _ : 1] := result
 
-indexUnitsOn[result_, units_List] := With[{scale = Times @@ Map[Quantity[1, #] &, units]},
+indexUnitsOn[result_, units_List, degree_ : 1] := With[{scale = (Times @@ Map[Quantity[1, #] &, units]) ^ degree},
     If[ MatchQ[scale, _Quantity] && ArrayDimensions[result] =!= {},
         QuantityArray[result, QuantityUnit[scale]],
         scale * result
@@ -322,7 +345,7 @@ indexUnitsOn[result_, units_List] := With[{scale = Times @@ Map[Quantity[1, #] &
    one built by ArrayIndexPlan and reused is exactly where the check earns
    itself. *)
 
-indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{operands, units},
+indexNativeOperands[plan_Association, arrays_List, inactive_ : False] := Module[{operands},
     If[ Length[arrays] =!= Length[plan["InputDimensions"]],
         indexFail[
             ArrayIndexPlan,
@@ -345,6 +368,10 @@ indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{op
         ],
         {k, Length[operands]}
     ];
+    operands
+]
+
+indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{operands = indexNativeOperands[plan, arrays, inactive], units},
     (* An inactive result is the tree over the operands as they are: the units
        are lifted for a computation, and the tree computes nothing until it is
        materialized, by ArrayContract, which carries a unit through itself. *)
@@ -358,3 +385,62 @@ indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{op
        here - too few operands would leave a slot standing in the result. *)
     indexUnitsOn[indexPlanExpression[plan] @@ operands, units]
 ]
+
+
+(* === the operations that read elements ===
+
+   A function of a block needs the block's elements, so its operands are made
+   explicit first.  A lazy container materializes to an array of scalar
+   expressions in its parameters, over which the function is evaluated as it is
+   over any other expression, and the result substitutes to the value the
+   function has at a point - where mapping it over an interpolation's grid would
+   interpolate between values of the function instead.  A symbolic container has
+   no elements to give, and is refused by the symbol that was called. *)
+
+indexExplicitOperands[sym_Symbol, f_, operands_List] := MapIndexed[
+    Function[{operand, position},
+        If[ ! ArrayContainerQ[operand] || ArrayExplicitQ[operand],
+            operand,
+            With[{explicit = ArrayMaterialize[operand]},
+                If[ ArrayExplicitQ[explicit],
+                    explicit,
+                    indexFail[sym, "tier", {First[position], f}, <|"Operand" -> First[position]|>]
+                ]
+            ]
+        ]
+    ],
+    operands
+]
+
+(* The units of a block are carried where the function is known to carry them
+   and read where it is not.  A named reduction scales by a power of its
+   entries' unit, so it runs on the magnitudes; any other function is given the
+   quantities themselves, since dropping a unit it was never asked about would
+   be an answer to another question, and quantities of one unit that come back
+   come back as the QuantityArray they were given as. *)
+
+indexElementOperands[operands_List] := Replace[operands, q_QuantityArray :> Normal[q], {1}]
+
+indexQuantityResult[result_List] := With[{entries = Flatten[result]},
+    If[ entries =!= {} && AllTrue[entries, QuantityQ] && SameQ @@ Map[QuantityUnit, entries],
+        QuantityArray[QuantityMagnitude[result], QuantityUnit[First[entries]]],
+        result
+    ]
+]
+
+indexQuantityResult[result_] := result
+
+indexOnQuantities[plan_Association, operands_List] := With[{result = indexPlanExpression[plan] @@ indexElementOperands[operands]},
+    If[MemberQ[operands, _QuantityArray], indexQuantityResult[result], result]
+]
+
+indexExecuteReduction[plan_Association, operands_List, reducer_, count_] := Module[{explicit, magnitudes, units, degree},
+    explicit = indexExplicitOperands[ArrayIndexReduce, reducer, operands];
+    degree = indexReducerDegree[reducer, count];
+    If[degree === None, Return[indexOnQuantities[plan, explicit], Module]];
+    {magnitudes, units} = indexUnitsOff[explicit];
+    indexUnitsOn[indexPlanExpression[plan] @@ magnitudes, units, degree]
+]
+
+indexExecuteApplication[plan_Association, operands_List, f_] :=
+    indexOnQuantities[plan, indexExplicitOperands[ArrayIndexApply, f, operands]]

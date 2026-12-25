@@ -5,7 +5,7 @@ Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayIndexPlan
 Keywords: [index notation, execution plan, shape inference, axis size, plan steps, compile once, summary box]
-SeeAlso: [ArrayIndexPattern, ArrayIndexContract, ArrayIndexTransform, ArrayDimensions, ReshapeArray, ArrayTranspose, ArrayContract, ArrayMaterialize]
+SeeAlso: [ArrayIndexPattern, ArrayIndexContract, ArrayIndexTransform, ArrayIndexReduce, ArrayIndexApply, ArrayDimensions, ReshapeArray, ArrayTranspose, ArrayContract, ArrayMaterialize]
 RelatedGuides: [Arrays]
 RelatedTutorials: [IndexNotation]
 ---
@@ -58,14 +58,15 @@ RelatedTutorials: [IndexNotation]
 
 - An unknown property gives an `ArrayIndexPlan::noprop` message, any number of arguments other than one property name gives an `ArrayIndexPlan::propx` message, and a property read from anything other than a compiled plan gives an `ArrayIndexPlan::malformed` message; each lookup stays unevaluated.
 - A plan carries the dimensions its steps were emitted for: a reshape names its dimensions and a broadcast names its sizes, so a prepared plan given operands of other dimensions gives an `ArrayIndexPlan::dimensions` message and stays unevaluated rather than lowering to a different array.
-- The occurrence policy is decided at this stage: a diagonal the output repeats and a target that marks no contraction are `ArrayIndexPlan` messages wherever the call was made, so [ArrayIndexContract]() and [ArrayIndexTransform]() report them under this symbol's name. An axis repeated within one input shape is read off that operand's diagonal: a trace is a `"Contract"` step on the operand, and a kept or a shared repeat is read by the slot groups and deltas of the contraction.
+- The steps are those of a contraction or a rearrangement, which [ArrayIndexContract]() and [ArrayIndexTransform]() execute as they stand. [ArrayIndexReduce]() and [ArrayIndexApply]() read the axes and the sizes a plan solved and lower the step for the function they are given.
+- The occurrence policy is decided at this stage: a diagonal the output repeats and an untargeted axis dropped beside a targeted one are `ArrayIndexPlan` messages wherever the call was made, so every executor reports them under this symbol's name. An axis repeated within one input shape is read off that operand's diagonal: a trace is a `"Contract"` step on the operand, and a kept or a shared repeat is read by the slot groups and deltas of the contraction.
 - Sizes are solved over positive integers and symbolic extents. A symbolic extent is an axis's size wherever the operands agree on it exactly, and the plan carries it in its dimensions; a disagreement involving one is an `ArrayIndexPlan::extents` message, and a composite over one an `ArrayIndexPlan::symbolic` message.
 - The collapsed summary box shows the operand dimensions and the output dimensions. Expanding it adds the axes, the solved axis sizes, the step names and a tally of the effects. Every row is read from the descriptor, the effect records or the solved sizes, so a plan renders with no arrays anywhere near it.
 - The options are:
 
 | Option | Settings |
 |---|---|
-| `"DefaultOutput"` | `"Contracted"` (default) or `"Identity"` |
+| `"DefaultOutput"` | `"Contracted"` (default), `"Identity"` or `"Untargeted"` |
 | `"DimensionMismatch"` | `"Error"` (default) or `"Pad"` |
 | `"IndexMultiplicity"` | `False` (default) or `True` |
 | `"Targeting"` | `Automatic` (default), `True`, `False` |

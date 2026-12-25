@@ -5,7 +5,7 @@ Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayIndexPattern
 Keywords: [index notation, einsum, descriptor, axis, hygiene, summary box, dialect]
-SeeAlso: [ArrayIndexPlan, ArrayIndexContract, ArrayIndexTransform, ArrayObject, ArrayDimensions]
+SeeAlso: [ArrayIndexPlan, ArrayIndexContract, ArrayIndexTransform, ArrayIndexReduce, ArrayIndexApply, ArrayObject, ArrayDimensions]
 RelatedGuides: [Arrays]
 RelatedTutorials: [IndexNotation]
 ---
@@ -21,8 +21,8 @@ RelatedTutorials: [IndexNotation]
 ## Details & Options
 
 - A descriptor is a list of input shapes given to a list of output shapes. A shape is a list of axis terms, one term per dimension, and a bare shape stands for a one-operand descriptor.
-- The classic einsum dialect is a string with no space in it, tokenized character by character, and admits letters, `_`, `,` and `->`: `"ij,jk->ik"` names three axes over two input shapes.
-- The einx identifier dialect is a string containing a space, tokenized by identifier, and adds digits, `(`, `)`, `[` and `]`: `"b s d, d e -> b s e"` keeps its multi-character names.
+- The classic einsum dialect is a string with no space, bracket or parenthesis in it, tokenized character by character, and admits letters, `_`, `,` and `->`: `"ij,jk->ik"` names three axes over two input shapes.
+- The einx identifier dialect is any other string, tokenized by identifier, and adds digits, `(`, `)`, `[` and `]`: `"b s d, d e -> b s e"` keeps its multi-character names, and `"[s]"` is one targeted axis.
 - The mode is chosen from the raw string before it is tokenized, so one space anywhere makes every name an identifier: `"ij,jk->ik"` and `"i j, j k -> i k"` are the same pattern, while `"ij, jk->ik"` names two rank-1 input shapes.
 - The Wolfram list-of-shapes dialect is a list of input shapes given as a [RuleDelayed]() to a list of output shapes, `{{i_, j_}, {j_, k_}} :> {{i, k}}`.
 - `"Dialect"` takes three values and they are not one per surface dialect: both string spellings report `"String"`, a list of shapes reports `"Expression"`, and a list of shapes written with [Rule]() reports `"IndexList"`.
@@ -38,7 +38,7 @@ RelatedTutorials: [IndexNotation]
 - One name takes one spelling: a name spelled both as a symbol and as a string is declined with an `ArrayIndexPattern::mishmash` message.
 - An axis identity is an integer, allocated in first-occurrence order over the input shapes left to right and then the output shape. `"Axes"` gives the display names in that order, and the records under `"Effects"` and `"Constraints"` name an axis by its identity.
 - A [CircleTimes]() product, spelled `(i j)` in the string dialects, is a composite: one axis term standing for one dimension, whose factors are recorded as a product constraint. The split and the merge a composite names are [ArrayIndexTransform]()'s.
-- `"Effects"` classifies each axis as `"Carried"`, `"Contracted"`, `"SelfContracted"`, `"Broadcast"` or `"UnitAxis"`, and carries the input and output occurrences the classification was read from.
+- `"Effects"` classifies each axis as `"Carried"`, `"Contracted"`, `"SelfContracted"`, `"TargetBlock"`, `"Broadcast"` or `"UnitAxis"`, and carries the input and output occurrences the classification was read from. A `"TargetBlock"` is a targeted axis the output keeps, an axis of the blocks [ArrayIndexApply]() gives its function; the other operations decline one.
 - A binding list is a list of rules with positive integer values, keyed by a string for a string axis, by a bare symbol for a bare axis, and by the target head the descriptor used for a targeted one. An inline `Annotation[j, 3]` or `Labeled[3, j]` gives the same size in the descriptor itself. A size does not enter the axis identity, so a sized occurrence and an unsized one of the same spelling are one axis. A blank axis takes its size from the operand, so neither a [Pattern]() binding key nor an inline size on a blank is admitted; both are declined with an `ArrayIndexPattern::patternkey` message.
 - Supported properties:
 
@@ -55,7 +55,7 @@ RelatedTutorials: [IndexNotation]
 | `"Properties"` | the list of supported properties |
 
 - `"Targeting"`, `"DefaultOutput"`, `"DimensionMismatch"` and `"IndexMultiplicity"` are resolved here and travel with the object, which is why a prepared pattern or a prepared [ArrayIndexPlan]() declines them; [ArrayIndexPlan]() carries that rule, and [ArrayIndexContract]() what a target does and what padding and a tensor power read. `"IndexMultiplicity" -> True` admits an axis repeated in the output shape, outside a composite, and `"DimensionMismatch" -> "Pad"` is read when the sizes are solved. An option name [ArrayIndexPattern]() does not declare is declined before any setting is read.
-- `"DefaultOutput"` resolves the output shape of a descriptor that writes none. `"Contracted"`, the default here, keeps the axes occurring exactly once, in first-occurrence order; `"Identity"` keeps the single input shape. An empty output side, as in `"ij->"`, is an output shape that is empty and not a missing one, so `"ij"` has output rank 2 and `"ij->"` has output rank 0.
+- `"DefaultOutput"` resolves the output shape of a descriptor that writes none. `"Contracted"`, the default here, keeps the axes occurring exactly once, in first-occurrence order; `"Identity"` keeps one input shape as it is written, and the axes of several in first-occurrence order; `"Untargeted"` is `"Identity"` without the targeted axes. An empty output side, as in `"ij->"`, is an output shape that is empty and not a missing one, so `"ij"` has output rank 2 and `"ij->"` has output rank 0.
 - The occurrence policy is not decided here: a descriptor the grammar accepts may still be declined where it is analyzed, and `"Effects"` and `"Targets"` run that analysis, so a property lookup can report an `ArrayIndexPlan` message.
 - The object is inert and is taken apart rather than recompiled wherever it stands in a descriptor position, for [ArrayIndexPlan](), [ArrayIndexContract]() and [ArrayIndexTransform]() alike, which is the compile-once path. It carries the axis sizes its own construction resolved as well as its settings, so a binding list given with a prepared pattern or a prepared [ArrayIndexPlan]() is declined with an `ArrayIndexPattern::bindings` or an `ArrayIndexPlan::bindings` message: bind the axis in the call that builds the object.
 - Its summary box and its property protocol are [ArrayObject]()'s. An unknown property gives an `ArrayIndexPattern::noprop` message, any number of arguments other than one property name gives an `ArrayIndexPattern::propx` message, and a property read from anything other than a compiled pattern gives an `ArrayIndexPattern::malformed` message; each lookup stays unevaluated.
@@ -106,7 +106,7 @@ ArrayIndexPattern["ij,jk->ik"]["Properties"]
 
 ### Dialects
 
-A string with no space in it is tokenized character by character, so each letter is one axis term:
+A string with no space, bracket or parenthesis in it is tokenized character by character, so each letter is one axis term:
 
 ```wl
 ArrayIndexPattern["ij,jk->ik"]["InputRanks"]

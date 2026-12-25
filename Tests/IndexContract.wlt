@@ -906,8 +906,8 @@ VerificationTest[
 (* The tree is written as plainly as it allows: with nothing contracted it is
    the product itself, an outer product or a tensor power; a lone operand under
    a contraction stands with no product around it; a scalar operand is the
-   product's first factor; and operands that are all scalars are an inactive
-   Times. *)
+   product's first factor; and operands that are all scalars are the product of
+   those. *)
 VerificationTest[
     {
         ArrayIndexContract["i,j->ij", {{1, 2}, {3, 4, 5}}, "Inactive" -> True],
@@ -923,9 +923,24 @@ VerificationTest[
         Inactive[ArrayContract][$m, {{1, 2}}],
         Inactive[TensorProduct][3, $m],
         Inactive[ArrayContract][Inactive[TensorProduct][2, $m, $id], {{2, 3}}],
-        Inactive[Times][5, 7]
+        Inactive[TensorProduct][5, 7]
     },
     TestID -> "indexcontract-inactive-tree-is-written-plainly"
+]
+
+(* A result of rank 0 is a tree as any other is, and materializes to the number
+   it stands for: scalars alone, a scalar beside a full contraction, and what a
+   full contraction of symbols comes to once they have values. *)
+VerificationTest[
+    {
+        ArrayMaterialize[ArrayIndexContract[{{}, {}}, {5, 7}, "Inactive" -> True]],
+        ArrayMaterialize[ArrayIndexContract["i i, ->", {$m, 3}, "Inactive" -> True]],
+        With[{s = ArraySymbol["S", {2, 2}]},
+            ArrayMaterialize[ArrayIndexContract["i j, i j ->", {s, s}] /. s -> $m]
+        ]
+    },
+    {35, 15, 30},
+    TestID -> "indexcontract-a-rank-0-tree-materializes"
 ]
 
 VerificationTest[
@@ -1010,6 +1025,36 @@ VerificationTest[
         {{7, 7, 7}, {7, 7, 7}}
     },
     TestID -> "indexcontract-broadcast-over-a-rank-0-result"
+]
+
+(* Unit axes over a rank-0 result are the scalar written once along each of
+   them, there being no array to reshape. *)
+
+VerificationTest[
+    {
+        ArrayIndexContract["i -> 1", {{1, 2, 3}}],
+        ArrayIndexContract["i j -> 1 1", {$a}],
+        ArrayIndexTransform[{{}} :> {{1}}, 7],
+        ArrayIndexTransform["1 -> 1 1", {7}],
+        ArrayMaterialize[ArrayIndexContract["i -> 1", {{1, 2, 3}}, "Inactive" -> True]]
+    },
+    {{6}, {{21}}, {7}, {{7}}, {6}},
+    TestID -> "indexcontract-unit-axes-over-a-rank-0-result"
+]
+
+(* Over a symbolic operand the scalar is an inert contraction, and an array
+   spread from it is a tree over that contraction, which computes once the
+   symbol has a value. *)
+
+VerificationTest[
+    With[{v = VectorSymbol["v", 3]},
+        Map[
+            Function[tree, {ArrayTier[tree], ArrayDimensions[tree], ArrayMaterialize[tree /. v -> {1, 2, 3}]}],
+            {ArrayIndexContract["i -> 1", {v}], ArrayIndexContract["i -> j", {v}, {"j" -> 2}]}
+        ]
+    ],
+    {{"Symbolic", {1}, {6}}, {"Symbolic", {2}, {6, 6}}},
+    TestID -> "indexcontract-a-symbolic-rank-0-result-is-spread-inertly"
 ]
 
 (* A plan carries both the steps that run and the solved stage they were built
@@ -2136,6 +2181,44 @@ VerificationTest[
     {ArrayIndexPattern, ArrayIndexPlan},
     {ArrayIndexPattern::optionname, ArrayIndexPlan::optionname},
     TestID -> "indexcontract-an-unknown-option-refuses-on-both-objects"
+]
+
+EndTestSection[]
+
+
+BeginTestSection["indexcontract - random descriptors"]
+
+(* Descriptors written at random - an axis on any number of operands, repeated
+   within one, or carried by none beside a scalar - against the definition: an
+   entry of the result is the sum over the dropped axes of the product of the
+   operands' entries, read with Part. *)
+
+overAxes[{}, _, body_] := body[<||>]
+overAxes[axes_, sizes_, body_] := Array[body[AssociationThread[axes, {##}]] &, Lookup[sizes, axes]]
+
+entryAt[array_, {}, _] := array
+entryAt[array_, axes_, at_] := array[[Sequence @@ Lookup[at, axes]]]
+
+randomContraction[] := Module[{sizes, axes, output, dropped, operands, descriptor, expected},
+    sizes = AssociationMap[RandomInteger[{1, 3}] &, {"a", "b", "c", "d"}];
+    axes = Table[RandomChoice[Keys[sizes], RandomInteger[{0, 3}]], RandomInteger[{1, 4}]] /. {{} ..} -> {{"a"}};
+    output = RandomSample[Select[Union @@ axes, RandomReal[] < 0.45 &]];
+    dropped = Complement[Union @@ axes, output];
+    operands = Map[If[# === {}, RandomChoice[{2, -3, Sqrt[2], x + y}], RandomInteger[{-3, 3}, Lookup[sizes, #]]] &, axes];
+    descriptor = StringRiffle[Map[StringRiffle, axes], ", "] <> " -> " <> StringRiffle[output];
+    expected = overAxes[output, sizes, Function[at,
+        Total[Flatten[{overAxes[dropped, sizes, Function[in, Times @@ MapThread[entryAt[#1, #2, Join[at, in]] &, {operands, axes}]]]}]]
+    ]];
+    descriptor -> Map[
+        Function[given, Expand[Normal[ArrayIndexContract[descriptor, given]]] === Expand[expected]],
+        {operands, Map[If[ListQ[#], SparseArray[#], #] &, operands]}
+    ]
+]
+
+VerificationTest[
+    BlockRandom[Select[Table[randomContraction[], 200], Last[#] =!= {True, True} &], RandomSeeding -> 1],
+    {},
+    TestID -> "indexcontract-random-contractions-match-the-definition"
 ]
 
 EndTestSection[]

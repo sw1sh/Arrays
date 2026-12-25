@@ -2,9 +2,9 @@
 
 Supersedes three separate index-notation implementations by folding them into
 one compiler with one IR and one public surface, hosted in this paclet. The
-phase 1 surface of section 11, the tiers of phase 2, the `EinsteinSummation`
-readings section 9 makes options, kept diagonals and symbolic extents are
-implemented; the phases after them are design.
+phase 1 surface of section 11, the tiers of phase 2, the reductions and blocks
+of phase 3, the `EinsteinSummation` readings section 9 makes options, kept
+diagonals and symbolic extents are implemented; phase 4 is design.
 
 ## 1. The three inputs
 
@@ -152,8 +152,9 @@ Einx's tokenizer (identifiers, integers, `(`/`)`/`[`/`]`) and
 `EinsteinSummation`'s `Characters[...]` splitter disagree about what `"ijk"`
 means. Disambiguate lexically, once:
 
-> A string containing a **space** is tokenized by identifier (einx dialect).
-> A string with no space is tokenized by **character** (classic einsum).
+> A string containing a **space, a bracket or a parenthesis** is tokenized by
+> identifier (einx dialect). Any other is tokenized by **character** (classic
+> einsum), which has none of the three.
 
 `"ij,jk->ik"` and `"i j, j k -> i k"` therefore mean the same thing, and
 `"b s d, d e -> b s e"` keeps multi-character names. No mode flag, no ambiguity
@@ -183,9 +184,12 @@ Two front-end sugars, normalized before the core sees them (Einstoff §4.2):
 Additionally, a bare array in the `arrays` position stands for `{array}`.
 
 The arrowless default is per-entrance, carried by a `"DefaultOutput"` option,
-because the two entrances want opposite things from it. The structural and
+because the entrances want different things from it. The structural and
 block entrances want the identity `p :> p` — the shape-preserving case,
-`ArrayIndexApply[Reverse, {___, g_ ⊗ #c}, x]`. Contraction wants einsum's rule:
+`ArrayIndexApply[Reverse, {___, g_ ⊗ #c}, x]` — which over several operands is
+their axes in first-occurrence order, the shape they broadcast to. A reduction
+wants the identity without its targeted axes, `"Untargeted"`, so that
+`"b [s] d"` names what it reduces. Contraction wants einsum's rule:
 the axes occurring exactly once, in first-occurrence order, so that `"ij,jk"`
 means `"ij,jk->ik"`. Giving both entrances the identity default silently turns
 every arrowless contraction into an outer product.
@@ -226,17 +230,21 @@ of a descriptor is what entrance guards (§3.2) admit or reject:
 | Effect | Condition | Lowering |
 | --- | --- | --- |
 | `Carried` | present on input and output | permute; a repeat within one operand reads its diagonal |
-| `Reduced` | targeted on input, absent from output, one operand | reduce step |
-| `Contracted` | on ≥2 slots, absent from output | contraction; a repeat within one operand sums over its diagonal |
+| `Contracted` | absent from output | contraction, or the block `ArrayIndexReduce` reduces; a repeat within one operand is read over its diagonal |
 | `SelfContracted` | twice within one operand and nowhere else, absent from output | trace |
 | `Broadcast` | present on output, absent from every input | repeat step |
-| `TargetBlock` | targeted and kept | block feed to `f` |
+| `TargetBlock` | targeted and on the output | an axis of the blocks `ArrayIndexApply` feeds to `f` |
 | `DirectSumGroup` | inside `⊕` | slice or pad-and-add |
 | `UnitAxis` | literal `1` | reshape only |
 
-Targetedness is what separates `Reduced` from `TargetBlock`, and it is not
+Targetedness is what separates `Carried` from `TargetBlock`, and it is not
 inferable from set difference between LHS and RHS names (Einstoff §5.2) — the
-compiler must branch on it explicitly. `"Targeting" -> True | Automatic | False`
+compiler must branch on it explicitly. A dropped axis needs no such branch: one
+slot is the degenerate case of a contraction, and what removes the axis, a sum
+or another reducer, is the entrance's. The classification is the same for every
+entrance and the admission is not: only `ArrayIndexApply` takes a
+`TargetBlock`, and a target on the output side with it, and it alone declines a
+dropped axis that no target hands to its function. `"Targeting" -> True | Automatic | False`
 carries over as-is; `False` is the mode in which `EinsteinSummation` semantics
 (contract by repeated name, no brackets anywhere) is exactly recovered, and
 `Automatic` is the default.
@@ -336,9 +344,9 @@ tier-polymorphic Arrays function:
 | `ContractStep` | `ArrayContract[Inactive[TensorProduct][Inactive[SymbolicDeltaProductArray][…], …], groups]`, one delta per batch index, the deltas first |
 | `MultiplyStep` (operands that are all scalars) | `Times` |
 | `BroadcastStep` | tensor product with a ones vector over no group — `ArrayContract[Inactive[TensorProduct][a, ConstantArray[1, n]], {}]` |
-| `ReduceStep`, additive | contraction against a ones vector |
-| `ReduceStep`, other reducer | `ArrayMap[f, a, level]` |
-| `TargetBlockStep` | permute targets last, `ArrayMap[f, a, {k}]` |
+| `ReduceStep`, additive | the contraction itself, a one-slot group per axis; `"mean"` adds the reciprocal of the entry count as a scalar factor of the node |
+| `ReduceStep`, other reducer | reduced axes permuted last, one row per block, `f` on each row |
+| `ApplyStep` | targets permuted last, one block per operand and frame entry, `f` on them |
 | `ConcatenateStep` (⊕ join) | `PadArray` each block into the output extent, then `Plus` |
 | `SliceStep` (⊕ split) | `ArrayPart` with spans |
 | `InnerStep` (combiner ≠ `{Times, Plus}`) | lift, apply `mul`, `ArrayMap[add, …]` |
@@ -387,10 +395,13 @@ Two gaps in the existing primitives:
   `ArraySymbol["a"[1 ;; 2], {}]` — a rank-0 symbol where a length-2 vector was
   asked for, with no message. `SliceStep` needs a span that is right on every
   tier.
-- A non-additive `ReduceStep` has no tier-polymorphic form. `ArrayMap` at a
-  level is explicit-tier only. Honest statement: **additive reductions and
-  contractions run on every tier; `Max`, `Variance` and friends require the
-  explicit tier**, and a lazy or symbolic operand materializes first.
+- A non-additive `ReduceStep` has no tier-polymorphic form, and neither has a
+  function of blocks. Honest statement: **additive reductions and contractions
+  run on every tier; `Max`, `Variance` and friends require the explicit tier**.
+  A lazy operand materializes first, to expressions the function is evaluated
+  on, and a symbolic one is declined. Two applications are structural and keep
+  the tier: an elementwise `Times` is the contraction that ties the shared
+  axes, and an elementwise function of one operand is `ArrayMap`.
 
 ### 7.4 Reducer lowerings worth carrying over
 
@@ -411,6 +422,11 @@ as the catalog's implementations rather than re-derived:
 The last two are worth stating explicitly because they are the clearest example
 of a lowering that is correct in Einx.wl for a reason (the THVM UOp set has no
 MIN opcode) that does not exist here.
+
+`softmax` is the one lowering in the list that keeps its block, so it is the one
+name `ArrayIndexApply` takes; everything else there is a function the caller
+gives. `any` and `all` answer `True` and `False`, and `count_nonzero` counts
+either spelling of truth.
 
 ## 8. Tier dispatch — what this paclet adds that none of the three sources has
 
@@ -463,7 +479,7 @@ than one of those three.
 
 ## 10. File layout
 
-Five flat kernel files, matching the existing convention (each
+Six flat kernel files, matching the existing convention (each
 `Package["Wolfram`Arrays`"]`, `PackageExport` for public symbols,
 `PackageScoped` for the IR):
 
@@ -472,6 +488,7 @@ Arrays/Kernel/IndexNotation.wl   dialect parsers → SurfaceDesc; capture, hygie
 Arrays/Kernel/IndexSolver.wl     constraints and the three-stage size solver
 Arrays/Kernel/IndexPlan.wl       effect analysis, entrance policy, plan construction
 Arrays/Kernel/IndexExecute.wl    the three tier backends
+Arrays/Kernel/IndexBlocks.wl     the reducer catalog and functions over blocks
 Arrays/Kernel/IndexOperators.wl  the six public symbols
 ```
 
@@ -507,7 +524,10 @@ it is what `TensorNetworks` needs to make `EinsteinSummation` a thin wrapper
 **Phase 3 — reduce and blocks.** `ArrayIndexReduce`, `ArrayIndexApply`, the
 reducer catalog with the §7.4 lowerings, targeting policy. Acceptance: the
 `TEin*` verb surface is reproducible as calls, verified against Einx.wl's
-semantics on shared shapes.
+semantics on shared shapes. Implemented: every verb but the deferred indexing
+ones agrees with Einx.wl, run unmodified over its tensor primitives done on
+plain arrays, and `Tests/IndexBlocks.wlt` pins the two symbols against
+independent Wolfram Language expressions.
 
 **Phase 4 — the full grammar.** `⊕` direct sums (join/split), ellipses and
 named sequences, solver stage 3, entrance guards. Acceptance: Einstoff's `.wlt`

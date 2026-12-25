@@ -12,6 +12,7 @@ PackageScope[indexNormalizedDescriptor]
 PackageScope[indexNormalizedQ]
 PackageScope[indexAxisLabel]
 PackageScope[indexFlatTerms]
+PackageScope[indexPathPrefixQ]
 
 
 (* === the refusal protocol ===
@@ -88,7 +89,10 @@ indexNameQ[s_String] := StringMatchQ[s, $indexNamePattern]
    before tokenizing: a string containing a space is read by identifier, one
    with no space by character.  So "ij,jk->ik" and "i j, j k -> i k" name the
    same three axes and "b s d, d e -> b s e" keeps multi-character names, with
-   no mode flag and no ambiguity in either direction.
+   no mode flag and no ambiguity in either direction.  A bracket or a
+   parenthesis settles the mode as a space does, since classic einsum has
+   neither: "[s]" is one targeted axis, where a one-axis shape has no two names
+   for a space to stand between.
 
    Both modes are TOTAL: every character either produces a token or produces a
    marker that indexTokenize turns into a refusal.  Recognizing the reserved
@@ -102,7 +106,7 @@ indexNameQ[s_String] := StringMatchQ[s, $indexNamePattern]
 indexTokenize[s_String] :=
     Module[{tokens, bad},
         tokens =
-            If[ StringContainsQ[s, " "],
+            If[ StringContainsQ[s, " " | "(" | ")" | "[" | "]"],
                 StringCases[s, {
                     "..." :> indexReservedToken["..."],
                     "->" -> "->",
@@ -723,31 +727,46 @@ indexShapeProducts[shape_List, base_List] :=
     Catenate[Table[indexTermProducts[shape[[k]], Append[base, k]], {k, Length[shape]}]]
 
 
-(* With no output shape written, "Contracted" keeps the axes occurring exactly
-   once across the input frames, in first-occurrence order rather than sorted,
-   and "Identity" keeps the single input shape.  A nameless axis - an anonymous
-   one, a literal and a unit - cannot reach the output at all, having no name to
-   be referenced by, so it is summed rather than carried. *)
-indexDefaultOutput[inputs_List, axisTable_, defaultOutput_String, surface_Association] :=
-    Module[{all, ids, counts, once},
-        If[ defaultOutput === "Identity",
-            If[ Length[inputs] =!= 1,
-                indexFail[
-                    ArrayIndexTransform, "arity",
-                    {Length[inputs], Length[surface["Outputs"]]},
-                    <|"Source" -> surface["Source"]|>
-                ]
-            ];
-            First[inputs],
-            all = Catenate[Map[indexShapeAxisIds, inputs]];
-            ids = Table[
-                If[MemberQ[{"Anonymous", "Literal", "Unit"}, axisTable[all[[k]], "Kind"]], Nothing, all[[k]]],
-                {k, Length[all]}
-            ];
-            counts = Counts[ids];
-            once = DeleteDuplicates[ids];
-            Table[If[counts[once[[k]]] === 1, indexAxis[once[[k]]], Nothing], {k, Length[once]}]
+(* A target sits on a path, and a path may name a composite, so it marks every
+   leaf it is a prefix of. *)
+indexPathPrefixQ[prefix_List, path_List] :=
+    Length[prefix] <= Length[path] && Take[path, Length[prefix]] === prefix
+
+
+(* An axis leaves every term that carries it: a composite keeps the factors that
+   are left, one factor is that axis and none is no term at all. *)
+indexDropAxes[term_, dropped_List] :=
+    Replace[term, {
+        indexAxis[id_] :> If[MemberQ[dropped, id], Nothing, term],
+        indexProduct[fs_] :> With[{kept = Select[fs, Function[f, ! MemberQ[dropped, indexTermAxisId[f]]]]},
+            Switch[Length[kept], 0, Nothing, 1, First[kept], _, indexProduct[kept]]
         ]
+    }]
+
+
+(* With no output shape written the output is resolved by rule.  "Contracted"
+   keeps the axes occurring exactly once across the input shapes, in
+   first-occurrence order rather than sorted.  "Identity" keeps the input: one
+   shape stands as it was written, its composites and its nameless axes with it,
+   and several give the axes of all of them in first-occurrence order, which is
+   the shape their operands broadcast to.  "Untargeted" is "Identity" without
+   the targeted axes, which is how a descriptor that marks what it reduces names
+   what is left.
+
+   A nameless axis - an anonymous one, a literal and a unit - has no name to be
+   referenced by, so it reaches the output only inside a shape kept whole. *)
+indexDefaultOutput[inputs_List, axisTable_, defaultOutput_String, targeted_List] :=
+    Module[{named, counts, kept},
+        named = Select[
+            Catenate[Map[indexShapeAxisIds, inputs]],
+            Function[id, ! MemberQ[{"Anonymous", "Literal", "Unit"}, axisTable[id, "Kind"]]]
+        ];
+        If[ defaultOutput === "Contracted",
+            counts = Counts[named];
+            Return[Map[indexAxis, Select[DeleteDuplicates[named], Function[id, counts[id] === 1]]], Module]
+        ];
+        kept = If[Length[inputs] === 1, First[inputs], Map[indexAxis, DeleteDuplicates[named]]];
+        If[defaultOutput === "Untargeted", Map[Function[term, indexDropAxes[term, targeted]], kept], kept]
     ]
 
 
@@ -776,7 +795,7 @@ indexNormalizedDescriptor[surface_Association, bindings_List, defaultOutput_Stri
     Module[{
             inputs = surface["Inputs"], outputs = surface["Outputs"], sourceMap = surface["SourceMap"],
             established, leaves, keyTable = <||>, axisTable = <||>, literalSizes = <||>, idAt = <||>,
-            count = 0, term, path, key, id, normalizedInputs, outputShape, outIds, repeated,
+            count = 0, term, path, key, id, normalizedInputs, targeted, outputShape, outIds, repeated,
             facts, constraints
         },
 
@@ -815,10 +834,18 @@ indexNormalizedDescriptor[surface_Association, bindings_List, defaultOutput_Stri
             Table[indexNormalizeTerm[inputs[[j, k]], {"Inputs", j, k}, idAt], {k, Length[inputs[[j]]]}],
             {j, Length[inputs]}
         ];
+        targeted =
+            If[ Lookup[settings, "Targeting", Automatic] === False,
+                {},
+                DeleteDuplicates @ Table[
+                    If[AnyTrue[Keys[surface["Targets"]], Function[t, indexPathPrefixQ[t, leaves[[j, 2]]]]], idAt[leaves[[j, 2]]], Nothing],
+                    {j, Length[leaves]}
+                ]
+            ];
         outputShape =
             If[ surface["OutputSpecified"],
                 Table[indexNormalizeTerm[outputs[[1, k]], {"Outputs", 1, k}, idAt], {k, Length[First[outputs]]}],
-                indexDefaultOutput[normalizedInputs, axisTable, defaultOutput, surface]
+                indexDefaultOutput[normalizedInputs, axisTable, defaultOutput, targeted]
             ];
 
         (* A repeated output axis names no layout of its own: {{i}} :> {{i, i}}

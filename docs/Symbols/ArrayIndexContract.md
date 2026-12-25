@@ -5,7 +5,7 @@ Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayIndexContract
 Keywords: [index notation, einsum, tensor contraction, trace, hyperedge, batch matrix product, quantity array]
-SeeAlso: [ArrayIndexTransform, ArrayIndexPattern, ArrayIndexPlan, ArrayContract, ArrayTranspose, ArrayMaterialize, ArrayTier, ArrayUnify]
+SeeAlso: [ArrayIndexTransform, ArrayIndexReduce, ArrayIndexApply, ArrayIndexPattern, ArrayIndexPlan, ArrayContract, ArrayTranspose, ArrayMaterialize, ArrayTier, ArrayUnify]
 RelatedGuides: [Arrays]
 RelatedTutorials: [IndexNotation]
 ---
@@ -41,7 +41,7 @@ RelatedTutorials: [IndexNotation]
 | Option | Settings |
 |---|---|
 | `"Combiner"` | `{Times, Plus}`, the sum of products a contraction over an inactive [TensorProduct]() expresses |
-| `"DefaultOutput"` | `"Contracted"` (default) or `"Identity"` |
+| `"DefaultOutput"` | `"Contracted"` (default), `"Identity"` or `"Untargeted"` |
 | `"DimensionMismatch"` | `"Error"` (default) or `"Pad"` |
 | `"Inactive"` | `False` (default) or `True` |
 | `"IndexMultiplicity"` | `False` (default) or `True` |
@@ -614,10 +614,10 @@ ArrayIndexContract["ii->ii", {{{1, 2}, {3, 4}}}, "IndexMultiplicity" -> True]
 A symbolic extent agrees only with itself, so two different ones on one axis are declined:
 
 ```wl
-ArrayIndexContract["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {q, p}]}]
+ArrayIndexContract["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {l, p}]}]
 ```
 
-<!-- => ArrayIndexPlan::extents message, then ArrayIndexContract["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {q, p}]}] unevaluated -->
+<!-- => ArrayIndexPlan::extents message, then ArrayIndexContract["ij,jk->ik", {ArraySymbol["A", {n, k}], ArraySymbol["B", {l, p}]}] unevaluated -->
 
 ---
 
@@ -631,7 +631,7 @@ ArrayIndexContract["[i] j, j k -> i k", {{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}]
 
 ---
 
-A target marks a contracted axis where an input shape carries it, so a target on the output side marks nothing:
+A target marks a contracted axis where an input shape carries it, and one on the output side is declined; [ArrayIndexApply]() is the operation that takes it:
 
 ```wl
 ArrayIndexContract["i j -> i [j]", {{{1, 2}, {3, 4}}}]

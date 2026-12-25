@@ -657,6 +657,51 @@ VerificationTest[
     TestID -> "indexnotation-refuses-an-unknown-character"
 ]
 
+(* A bracket or a parenthesis reads a string by identifier as a space does:
+   classic einsum has neither, and a shape of one axis has no two names for a
+   space to stand between. *)
+VerificationTest[
+    {
+        ArrayIndexPattern["[s]->"]["Targets"],
+        ArrayIndexPattern["b[s]->b"]["Axes"],
+        ArrayIndexPattern["(rows cols)->rows cols"]["Axes"],
+        ArrayIndexPattern["ab[c]->ab"]["Axes"],
+        ArrayIndexPattern["ab->a"]["Axes"]
+    },
+    {{"s"}, {"b", "s"}, {"rows", "cols"}, {"ab", "c"}, {"a", "b"}},
+    TestID -> "indexnotation-a-bracket-reads-a-string-by-identifier"
+]
+
+(* With no output written, "Identity" keeps one shape as it stands and the axes
+   of several in first-occurrence order, "Untargeted" is that without the axes a
+   target marks, wherever they are written, and "Contracted" keeps the axes
+   that occur once. *)
+VerificationTest[
+    Map[
+        Function[call, With[{descriptor = (ArrayIndexPattern @@ call)["Descriptor"]},
+            {
+                Length[First[descriptor["Outputs"]]],
+                Map[descriptor["Axes"][#]["Name"] &, Cases[First[descriptor["Outputs"]], _Integer, Infinity]]
+            }
+        ]],
+        {
+            {"b (h c)", "DefaultOutput" -> "Identity"},
+            {"b s, s d", "DefaultOutput" -> "Identity"},
+            {"b [s] d", "DefaultOutput" -> "Untargeted"},
+            {"b (h c) [s]", "DefaultOutput" -> "Untargeted"},
+            {{{b_, CircleTimes["h", #c]}}, "DefaultOutput" -> "Untargeted"},
+            {"i [j], [j] k", "DefaultOutput" -> "Untargeted"},
+            {"i [j], [j] k", "DefaultOutput" -> "Contracted"},
+            {"b [s] d", "DefaultOutput" -> "Untargeted", "Targeting" -> False}
+        }
+    ],
+    {
+        {2, {"b", "h", "c"}}, {3, {"b", "s", "d"}}, {2, {"b", "d"}}, {2, {"b", "h", "c"}},
+        {2, {"b", "h"}}, {2, {"i", "k"}}, {2, {"i", "k"}}, {3, {"b", "s", "d"}}
+    },
+    TestID -> "indexnotation-default-outputs"
+]
+
 (* A bracket names exactly one slot.  "[a b]", "[4]" and a nested "[[s]]" name
    no single slot, and each is quoted up to its MATCHING closer rather than up
    to the first one. *)

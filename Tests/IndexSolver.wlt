@@ -540,6 +540,28 @@ VerificationTest[
     TestID -> "indexsolver-automatic-target-on-a-carried-axis"
 ]
 
+(* A target on an axis the output keeps makes it a block's, on whichever side it
+   is written, and an axis only the output has is a block's when it is targeted
+   and a repeat when it is not.  The classification says so of any descriptor,
+   and an entrance decides whether it takes one. *)
+VerificationTest[
+    Map[
+        Function[descriptor, Map[#["Effect"] &, ArrayIndexPattern[descriptor]["Effects"]]],
+        {"b [s] -> b s", "b s -> b [s]", "b [s] -> b", "b [s] -> b [k]", "b [s] -> b k"}
+    ],
+    {
+        {"Carried", "TargetBlock"}, {"Carried", "TargetBlock"}, {"Carried", "Contracted"},
+        {"Carried", "Contracted", "TargetBlock"}, {"Carried", "Contracted", "Broadcast"}
+    },
+    TestID -> "indexsolver-a-kept-target-is-a-block"
+]
+
+VerificationTest[
+    ArrayIndexPattern["b [s] -> b [k]"]["Targets"],
+    {"s", "k"},
+    TestID -> "indexsolver-targets-are-read-from-both-sides"
+]
+
 (* With True the check always runs, so a contracted axis carrying no target is a
    refusal naming an empty set of marked axes. *)
 VerificationTest[

@@ -4,28 +4,36 @@ PackageExport[ArrayIndexPattern]
 PackageExport[ArrayIndexPlan]
 PackageExport[ArrayIndexTransform]
 PackageExport[ArrayIndexContract]
+PackageExport[ArrayIndexReduce]
+PackageExport[ArrayIndexApply]
 
 
-(* The public face of the index layer: two inert self-describing objects and two
-   executors.  Everything that reads a descriptor, interns an axis, solves a
-   size, orders a frame or emits a step lives in IndexNotation.wl,
-   IndexSolver.wl, IndexPlan.wl and IndexExecute.wl; this file owns the argument
-   patterns, the options, every message template of the four symbols, and the
-   boundary at which a refusal becomes a message plus an unevaluated call.
+(* The public face of the index layer: two inert self-describing objects and
+   four executors.  Everything that reads a descriptor, interns an axis, solves
+   a size, orders a frame, emits a step or calls a function on a block lives in
+   IndexNotation.wl, IndexSolver.wl, IndexPlan.wl, IndexExecute.wl and
+   IndexBlocks.wl; this file owns the argument patterns, the options, every
+   message template of the six symbols, and the boundary at which a refusal
+   becomes a message plus an unevaluated call.
 
-   The four heads are matched in a left-hand side ONLY here.  Every other kernel
+   The six heads are matched in a left-hand side ONLY here.  Every other kernel
    file passes and returns plain Associations, so no compilation stage has to
    know what an object looks like, and an object is exactly one of those
    Associations under one of these heads. *)
 
 
-ArrayIndexPattern::usage = "ArrayIndexPattern[desc] parses an index descriptor into a normalized pattern object, formatted as a summary box that shows its axes and its operand ranks; desc is a string in the einx or the classic einsum dialect, a list of input shapes given as a RuleDelayed to a list of output shapes, or a bare shape standing for a one-operand descriptor. A string containing a space is tokenized by identifier and one with no space by character, so \"ij,jk->ik\" and \"i j, j k -> i k\" name the same three axes and \"b s d, d e -> b s e\" keeps multi-character names. RuleDelayed holds the output shapes, so a bare output symbol names an axis rather than its global value; Rule evaluates both sides before the descriptor is read and is accepted with a message saying so, which is the spelling classic einsum call sites use. Every axis is interned to an operation-local integer identity carrying its display name, spelling kind and Wolfram context: a blank a_ binds one logical axis across the whole descriptor, a bare a on the input side is an ambient expression that is never localized by a blank of the same name, a bare a on the output side references such a blank where one exists, a string \"a\" and a targeted #a are hygienic, a Wolfram context never distinguishes two established axes of one name, and one name spelled two ways is declined.\nArrayIndexPattern[desc, bindings] takes axis sizes out of band as a list of rules keyed by a string, by a bare symbol, or by the target head the descriptor used; a Pattern key is declined, since a blank axis takes its size from the operand.\nArrayIndexPattern[desc][\"prop\"] gives a property and ArrayIndexPattern[desc][\"Properties\"] the list of supported properties. A descriptor the grammar does not accept, and one naming a construct outside the compiled vocabulary - a CirclePlus direct sum, an ellipsis, a named sequence, a targeted literal, more than one output shape, or an axis repeated within one output shape - is declined with a message naming the fragment and the call is left unevaluated; with \"IndexMultiplicity\" -> True an axis repeated within the output shape, outside a composite, is admitted and read as a tensor power. \"Targeting\", \"DefaultOutput\", \"DimensionMismatch\" and \"IndexMultiplicity\" are resolved here and travel with the object, so giving one where the descriptor position already holds a prepared ArrayIndexPattern or ArrayIndexPlan is declined, as is a binding list given there - the sizes it names belong to the call that built the object - and as is an option name ArrayIndexPattern does not declare."
+ArrayIndexPattern::usage = "ArrayIndexPattern[desc] parses an index descriptor into a normalized pattern object, formatted as a summary box that shows its axes and its operand ranks; desc is a string in the einx or the classic einsum dialect, a list of input shapes given as a RuleDelayed to a list of output shapes, or a bare shape standing for a one-operand descriptor. A string containing a space, a bracket or a parenthesis is tokenized by identifier and any other by character, so \"ij,jk->ik\" and \"i j, j k -> i k\" name the same three axes and \"b s d, d e -> b s e\" keeps multi-character names. RuleDelayed holds the output shapes, so a bare output symbol names an axis rather than its global value; Rule evaluates both sides before the descriptor is read and is accepted with a message saying so, which is the spelling classic einsum call sites use. Every axis is interned to an operation-local integer identity carrying its display name, spelling kind and Wolfram context: a blank a_ binds one logical axis across the whole descriptor, a bare a on the input side is an ambient expression that is never localized by a blank of the same name, a bare a on the output side references such a blank where one exists, a string \"a\" and a targeted #a are hygienic, a Wolfram context never distinguishes two established axes of one name, and one name spelled two ways is declined.\nArrayIndexPattern[desc, bindings] takes axis sizes out of band as a list of rules keyed by a string, by a bare symbol, or by the target head the descriptor used; a Pattern key is declined, since a blank axis takes its size from the operand.\nArrayIndexPattern[desc][\"prop\"] gives a property and ArrayIndexPattern[desc][\"Properties\"] the list of supported properties. A descriptor the grammar does not accept, and one naming a construct outside the compiled vocabulary - a CirclePlus direct sum, an ellipsis, a named sequence, a targeted literal, more than one output shape, or an axis repeated within one output shape - is declined with a message naming the fragment and the call is left unevaluated; with \"IndexMultiplicity\" -> True an axis repeated within the output shape, outside a composite, is admitted and read as a tensor power. \"Targeting\", \"DefaultOutput\", \"DimensionMismatch\" and \"IndexMultiplicity\" are resolved here and travel with the object, so giving one where the descriptor position already holds a prepared ArrayIndexPattern or ArrayIndexPlan is declined, as is a binding list given there - the sizes it names belong to the call that built the object - and as is an option name ArrayIndexPattern does not declare."
 
 ArrayIndexPlan::usage = "ArrayIndexPlan[desc, dims] solves the axis sizes of an index descriptor against a list of operand dimension lists and gives an execution plan object, formatted as a summary box that shows the operand and output dimensions; sizes come from unifying every atomic axis against its operand dimension and then resolving each CircleTimes composite whose factors are all known but one, iterated to a fixed point, so a plan needs no data at all.\nArrayIndexPlan[desc, arrays] reads the dimensions with ArrayDimensions, treating anything that is not a container as a rank-0 operand; a list of positive-integer vectors whose lengths match the input shapes is read as dimensions rather than as arrays.\nArrayIndexPlan[pattern, dimsOrArrays] reuses a parsed ArrayIndexPattern, which is the compile-once path a contraction over many shapes wants.\nThe plan is an ordered list of steps over a single-assignment register file: a reshape that splits composites and squeezes unit axes, a pad that brings an operand shorter than its axes up to them where \"DimensionMismatch\" -> \"Pad\" admits one, a transpose, a broadcast that appends an axis of a given extent as a tensor product with a vector of ones, a contraction of its operands over given slot groups, lowered to ArrayContract over the inactive tensor product of them, where a one-slot group sums that slot, an n-slot group is the generalized trace a hyperedge lowers to and an axis the output carries from two or more operands is tied through a delta among them, and a multiply for a descriptor whose operands are all scalars; a tensor power, where \"IndexMultiplicity\" -> True admits a repeated output axis, is a contraction over copies of the result so far. ArrayIndexPlan[...][\"Expression\"] gives that plan as a Function of the operands, operand k spelled #k, and it is the function the executors apply, so plan[\"Expression\"][a1, a2, ...] computes what the trace shows. A size conflict, an axis with no size, an operand whose rank does not match its shape, a composite whose known factors do not divide its dimension, and a dimension that is neither a positive integer nor a symbolic extent are each declined with a message naming the axis and both sizes, and the call is left unevaluated. A symbolic extent, such as the n of ArraySymbol[\"A\", {n, k}], is an axis's size wherever the operands agree on it exactly; against a different extent or an integer, or under a composite, it is declined. \"Targeting\" and \"DefaultOutput\" are read where a descriptor is compiled, so a prepared ArrayIndexPattern or ArrayIndexPlan in the descriptor position carries the settings its own construction resolved and is declined either of them, and a binding list given with one is declined for the same reason, as is an option name ArrayIndexPlan does not declare."
 
 ArrayIndexTransform::usage = "ArrayIndexTransform[desc, array] rearranges one array container according to an index descriptor: a CircleTimes composite on the input side splits its dimension into its factors with the leftmost factor outermost, a composite on the output side merges them again, a literal 1 is squeezed on the input side and inserted on the output side, and an axis present only on the output side is repeated to the size a binding or an inline Annotation gives it. With no output shape given the descriptor is shape-preserving. The steps are one reshape that splits composites and squeezes unit axes, one broadcast for the repeated axes, one transpose into the output order and one reshape that merges composites and inserts unit axes, each emitted only where it is not the identity, so a pure permutation is a single ArrayTranspose and a pure split is a single ReshapeArray.\nArrayIndexTransform[plan, array] executes a prepared ArrayIndexPlan.\nAn axis on the input and absent from the output would be summed rather than moved, so it is declined with a message naming the axis and ArrayIndexContract; the same holds for an axis repeated within one operand and absent from the output, and for an anonymous axis, whatever its extent: the admission is decided before sizes are solved, and the squeezed spelling of a unit axis is the literal 1. An axis repeated within one operand and kept on the output is read off the operand's diagonal, which moves an axis and sums none, so it is admitted. A descriptor with more than one input shape or more than one output shape is declined. The steps keep the container they are handed: a symbolic container gives the unevaluated ReshapeArray, Transpose and tensor-product forms ArrayDimensions reads, a lazy container stays lazy where its head can rebuild through each step, a SparseArray and a packed array come back as themselves, and a QuantityArray comes back a QuantityArray in its own unit, the steps running on its magnitudes and the unit going back on the result; a NumericArray, a TabularColumn, a Tabular, a Dataset, an EventSeries and a ByteArray are materialized first and come back as plain arrays. \"Targeting\" and \"DefaultOutput\" are read where a descriptor is compiled, so a prepared ArrayIndexPattern or ArrayIndexPlan carries the settings its own construction resolved and is declined either of them, and a binding list given with one is declined for the same reason; an option name ArrayIndexTransform does not declare is declined."
 
 ArrayIndexContract::usage = "ArrayIndexContract[desc, arrays] contracts the given array containers according to an index descriptor: an axis on the output is carried, an axis absent from the output is summed over every slot carrying it - one slot for a single occurrence, two for an ordinary contraction, three and more for an index shared by three operands - and an axis repeated within one operand is read off that operand's diagonal: absent from the output and occurring nowhere else it is a trace, absent from the output and occurring elsewhere too that diagonal is summed with its other slots, and kept on the output it is the diagonal itself, as einsum reads \"ii->i\". With no output shape given, the output is the axes occurring exactly once, in first-occurrence order rather than sorted. An axis the output carries that two or more operands supply is a batch index, which is what makes a batch matrix product, a Hadamard product and a column scaling ordinary descriptors. The contraction is lowered to ArrayContract over the inactive tensor product of the operands, which contracts them against each other without ever building that product, so a SparseArray and a packed array keep their container; a batch index is a delta among the operands, which ArrayContract contracts block by block at the cost of the result, and a rank-0 operand is a factor of the same node. The result has the tier the operands join to: a symbolic operand gives an inert contraction node whose ArrayDimensions is the output shape and which ArrayMaterialize computes once its symbols have values, and a lazy operand gives a lazy container where its head can rebuild through the steps. A QuantityArray keeps its container whatever steps the descriptor emits: with the sum-of-products combiner every step is linear in its operands, so the unit is lifted off them, the steps run on the magnitudes and the product of the units goes back on the result, which is an ordinary Quantity where the result is rank 0 and an unwrapped array where the units cancel; a QuantityArray carrying a unit per column has no single unit to lift, and its elements carry their own units instead. A NumericArray, a TabularColumn, a Tabular, a Dataset, an EventSeries and a ByteArray have no container to rebuild and are materialized first: TensorProduct has no evaluation on those heads, and a TabularColumn is rank 1 by construction, so no step that raises the rank has one to give back.\nArrayIndexContract[plan, arrays] executes a prepared ArrayIndexPlan.\nThree options carry EinsteinSummation's readings: \"DimensionMismatch\" -> \"Pad\" gives an axis the operands size differently the largest size and pads a shorter operand by IndexedMultiply's rule, an extent of 1 repeated and any other padded at the end with 1s; \"IndexMultiplicity\" -> True reads an axis repeated in the output shape as a tensor power, the contraction with each output axis once taken in as many copies as the most-repeated axis occurs, the r-th occurrence from the r-th copy and an axis's levels in the copies past its count summed together; and \"Inactive\" -> True gives the plan's tree unevaluated, Inactive[ArrayContract] over an Inactive[TensorProduct] of the operands, or the product alone where nothing is contracted, with Inactive[Transpose] and Inactive[ArrayReshape] above it, every node of the result's dimensions and the whole computed by ArrayMaterialize.\nAn axis repeated within one output shape is declined with a message naming the axis unless \"IndexMultiplicity\" -> True reads it as a tensor power, and a diagonal the output also repeats is declined under either setting. \"Targeting\", \"DefaultOutput\", \"DimensionMismatch\" and \"IndexMultiplicity\" are read where a descriptor is compiled, so a prepared ArrayIndexPattern or ArrayIndexPlan carries the settings its own construction resolved and is declined them, and a binding list given with one is declined for the same reason, while \"Combiner\" and \"Inactive\" are read at execution and are taken with a prepared object as with a descriptor; an option name ArrayIndexContract does not declare is declined."
+
+
+ArrayIndexReduce::usage = "ArrayIndexReduce[f, desc, array] reduces the axes of one array container that an index descriptor drops, giving one value of f for each block of entries they span: f is applied to the list of a block's entries, the reduced axes varying in the order the input shape writes them, and the axes the output keeps index the values. A target marks a reduced axis, [s] in a string and #s in a list of shapes, and a descriptor that writes no output reduces exactly the axes it targets, so \"b [s] d\" and \"b s d -> b d\" reduce the same axis.\nArrayIndexReduce[\"name\", desc, array] uses a named reduction: \"sum\", \"mean\", \"max\", \"min\", \"prod\", \"var\" and \"std\" for the population variance and its square root, \"count_nonzero\", \"any\" and \"all\" for the truth of entries that are True or a nonzero number, and \"logsumexp\", the logarithm of the sum of the exponentials with the largest entry taken out first so that none overflows.\nArrayIndexReduce[f, plan, array] reuses the axes and the sizes of a prepared ArrayIndexPlan, as it does an ArrayIndexPattern.\nThe rest of the descriptor is read as ArrayIndexTransform reads it: a composite splits or merges, an axis only the output names is repeated, and an axis repeated within the input shape is read off the diagonal. \"sum\" and \"mean\" are contractions and keep the tier they are given, a symbolic container giving an inert node and a lazy one a lazy container where its head can rebuild. Every other reduction reads elements: a lazy container is materialized, a symbolic one is declined, and the result is a dense array. A QuantityArray is reduced by name on its magnitudes, with its unit raised to the power the reduction scales by, and any other function is given the quantities. A function that gives back an array for a block has not reduced it and is declined, as are an unknown name, more than one input shape, a target on an axis the output keeps, and a descriptor that writes no output and targets nothing."
+
+ArrayIndexApply::usage = "ArrayIndexApply[f, desc, arrays] applies f to blocks of a list of array containers according to an index descriptor: a targeted axis, [s] in a string and #s in a list of shapes, belongs to the blocks, and every other axis belongs to the frame the blocks sit in. f is called once for each entry of the frame with one block from each operand, an array whose levels are that operand's targeted axes in the order its shape writes them, and it gives back an array whose levels are the targeted axes the output keeps, in the order the output writes them; the calls are laid out along the frame axes. An operand that lacks a frame axis gives the same block for each of its entries, which is broadcasting by name, and a single operand may be given bare.\nWith no targeted axis a block is one entry and f is applied elementwise, so ArrayIndexApply[Plus, \"b s d, d -> b s d\", {x, y}] adds y to every row of x; a function that is Listable is applied to the aligned arrays at once.\nArrayIndexApply[\"softmax\", desc, array] gives the exponentials of each block's entries divided by their sum, with the largest entry taken out first so that none overflows.\nArrayIndexApply[f, plan, arrays] reuses the axes and the sizes of a prepared ArrayIndexPlan, as it does an ArrayIndexPattern.\nWith no output written the result keeps the input shape, and for several operands it carries the axes of all of them in first-occurrence order. A targeted axis the output drops is one f removes, and a targeted axis only the output names is one f adds, its size given by a binding. An untargeted axis the output drops is declined with a message naming it, since nothing says how it is removed, and so is a block that comes back with other dimensions than the output names. Functions read elements, so a lazy container is materialized and a symbolic one declined, with two exceptions that keep every tier: Times with no targeted axis is a contraction, and a function of one operand with no targeted axis is mapped by ArrayMap."
 
 
 (* Grammar, hygiene and binding keys refuse on ArrayIndexPattern, whatever entry
@@ -37,7 +45,7 @@ ArrayIndexContract::usage = "ArrayIndexContract[desc, arrays] contracts the give
 
 ArrayIndexPattern::parse = "`1` is not an index descriptor: a descriptor is a string in the einx or classic einsum dialect, or a list of input shapes given as a Rule or RuleDelayed to a list of output shapes."
 
-ArrayIndexPattern::token = "`1` in the descriptor string `2` is not an index token: a string with no space is read character by character and admits letters, \"_\", \",\" and \"->\", and a string with a space is read by identifier and adds digits, \"(\", \")\", \"[\" and \"]\"."
+ArrayIndexPattern::token = "`1` in the descriptor string `2` is not an index token: a string with no space, bracket or parenthesis is read character by character and admits letters, \"_\", \",\" and \"->\", and any other string is read by identifier and adds digits, \"(\", \")\", \"[\" and \"]\"."
 
 ArrayIndexPattern::term = "`1` is not an axis term: an axis term is a blank a_, a bare symbol, a string naming an identifier, a positive integer, an anonymous _, or a CircleTimes of those, each optionally under one Slot, Highlighted or Framed, and Slot targets a string axis."
 
@@ -90,11 +98,11 @@ ArrayIndexPlan::dimension = "the dimension `1` of operand `2` is neither a posit
 
 ArrayIndexPlan::diagonal = "the axis `1` is repeated within one input shape and repeated on the output as well: an axis repeated within one input is read off that operand's diagonal, and a diagonal kept as several output axes would read as both a diagonal and a tensor power."
 
-ArrayIndexPlan::target = "the targeted axes `1` are not the contracted axes `2`: with \"Targeting\" -> Automatic an explicit target marks a contracted axis exactly, with True every contracted axis carries one, and with False target wrappers are ignored."
+ArrayIndexPlan::target = "the targeted axes `1` are not the axes `2` the output drops: with \"Targeting\" -> Automatic a descriptor that targets an axis targets every one it contracts or reduces, with True it always does, and with False target wrappers are ignored; a target on an axis the output keeps marks a block for ArrayIndexApply."
 
-ArrayIndexPlan::targetplace = "the targets on `1` mark no input occurrence: a target marks a contracted axis where an input shape carries it, so a target on the output side marks nothing."
+ArrayIndexPlan::targetplace = "the targets on `1` mark no input occurrence: a target marks an axis the output drops where an input shape carries it, and one on the output side names a block of ArrayIndexApply alone."
 
-ArrayIndexPlan::option = "`1` is not a setting for `2`: \"Targeting\" takes True, Automatic or False, \"DefaultOutput\" takes \"Contracted\" or \"Identity\", \"DimensionMismatch\" takes \"Error\" or \"Pad\", and \"IndexMultiplicity\" and \"Inactive\" take True or False."
+ArrayIndexPlan::option = "`1` is not a setting for `2`: \"Targeting\" takes True, Automatic or False, \"DefaultOutput\" takes \"Contracted\", \"Identity\" or \"Untargeted\", \"DimensionMismatch\" takes \"Error\" or \"Pad\", and \"IndexMultiplicity\" and \"Inactive\" take True or False."
 
 ArrayIndexPlan::noprop = "`1` is not a supported ArrayIndexPlan property; use \"Properties\" for the list of supported properties."
 
@@ -139,7 +147,11 @@ ArrayIndexContract::optionname = "`1` is not an option of ArrayIndexContract; th
 
 ArrayIndexTransform::optionname = "`1` is not an option of ArrayIndexTransform; the options are `2`."
 
-(* The two executors own only what they refuse at execution time. *)
+ArrayIndexReduce::optionname = "`1` is not an option of ArrayIndexReduce; the options are `2`."
+
+ArrayIndexApply::optionname = "`1` is not an option of ArrayIndexApply; the options are `2`."
+
+(* The executors own only what each refuses of a descriptor that compiles. *)
 
 ArrayIndexContract::combiner = "`1` is not a combiner: the sum of products {Times, Plus} is the pairing an inactive TensorContract over an inactive tensor product expresses, and it is the one this lowers."
 
@@ -147,13 +159,34 @@ ArrayIndexTransform::effect = "the axis `1` is on the input and absent from the 
 
 ArrayIndexTransform::arity = "a rearrangement takes one input shape and one output shape; the descriptor gives `1` and `2`."
 
+ArrayIndexReduce::arity = "a reduction takes one input shape and one output shape; the descriptor gives `1` and `2`."
+
+ArrayIndexReduce::axes = "the descriptor names the axes `1`, targets none and writes no output, so it names nothing to reduce: target an axis, as in \"b [s]\", or write an output without it, as in \"b s -> b\"."
+
+ArrayIndexReduce::reducer = "`1` is not a named reduction; the names are `2`, and any other reduction is given as a function of the list of a block's entries."
+
+ArrayIndexReduce::shape = "`1` gave an array of dimensions `2` for a block: a reduction gives one value per block, and ArrayIndexApply is the application whose blocks come back as arrays."
+
+ArrayIndexReduce::tier = "operand `1` is a symbolic container, which has no elements for `2` to read: \"sum\" and \"mean\" are the reductions a symbolic container carries."
+
+ArrayIndexApply::effect = "the axis `1` is on an input shape, is absent from the output and is not targeted, so nothing says how it is removed: a target hands it to the function with the rest of the block."
+
+ArrayIndexApply::function = "`1` is not a named block function; the names are `2`, and any other is given as a function of the blocks."
+
+ArrayIndexApply::named = "the block function `1` gives back the block it is given: it takes one operand with at least one targeted axis, and an output that keeps every targeted axis and adds none."
+
+ArrayIndexApply::shape = "`1` gave a block of dimensions `2` where the output names a block of dimensions `3`."
+
+ArrayIndexApply::tier = "operand `1` is a symbolic container, which has no elements for `2` to read: with no targeted axis, Times and a function of one operand are the applications a symbolic container carries."
+
 (* === options === *)
 
 (* "DefaultOutput" is the resolution rule for a descriptor that writes no output
    shape, and it is the one option whose default differs by entrance: a
-   rearrangement of an unwritten output preserves the input shape, while a
-   contraction keeps the axes that occur exactly once.  "Combiner" is declared
-   on the contraction alone, since nothing else pairs two operations. *)
+   rearrangement and an application of an unwritten output preserve the input
+   shape, a contraction keeps the axes that occur exactly once, and a reduction
+   keeps the axes no target marks.  "Combiner" is declared on the contraction
+   alone, since nothing else pairs two operations. *)
 
 Options[ArrayIndexPattern] = {"DefaultOutput" -> "Contracted", "DimensionMismatch" -> "Error", "IndexMultiplicity" -> False, "Targeting" -> Automatic}
 
@@ -165,6 +198,10 @@ Options[ArrayIndexContract] = {
 }
 
 Options[ArrayIndexTransform] = {"DefaultOutput" -> "Identity", "Targeting" -> Automatic}
+
+Options[ArrayIndexReduce] = {"DefaultOutput" -> "Untargeted", "Targeting" -> Automatic}
+
+Options[ArrayIndexApply] = {"DefaultOutput" -> "Identity", "Targeting" -> Automatic}
 
 
 (* === the argument check every entrance runs first ===
@@ -251,7 +288,7 @@ indexOption[sym_, opts_, "Targeting"] := With[{value = OptionValue[sym, opts, "T
 ]
 
 indexOption[sym_, opts_, "DefaultOutput"] := With[{value = OptionValue[sym, opts, "DefaultOutput"]},
-    If[ ! MatchQ[value, "Contracted" | "Identity"],
+    If[ ! MatchQ[value, "Contracted" | "Identity" | "Untargeted"],
         indexFail[ArrayIndexPlan, "option", {value, "DefaultOutput"}, <|"Source" -> HoldComplete[value]|>]
     ];
 
@@ -281,7 +318,7 @@ indexOption[sym_, opts_, name : "IndexMultiplicity" | "Inactive"] := With[{value
 
 indexCompileSettings[sym_, opts_] := Association @ Map[
     Function[name, name -> indexOption[sym, opts, name]],
-    Intersection[{"DimensionMismatch", "IndexMultiplicity"}, Keys[Options[sym]]]
+    Intersection[{"DimensionMismatch", "IndexMultiplicity", "Targeting"}, Keys[Options[sym]]]
 ]
 
 (* The sum of products is the combiner an inactive TensorContract over an
@@ -367,12 +404,12 @@ indexAnalysisFor[spec_, bindings_, opts_, sym_] := indexPatternAnalysis[indexPat
    shapes than input shapes the solver's per-operand pass would take a part that
    does not exist, and with more it would ignore the excess in silence. *)
 
-indexSolvedPlan[analysis_, shapes_] := With[{inputs = analysis["Normalized"]["Inputs"]},
+indexSolvedPlan[analysis_, shapes_, operation_ : <|"Operation" -> "Contract"|>] := With[{inputs = analysis["Normalized"]["Inputs"]},
     If[ Length[shapes] =!= Length[inputs],
         indexFail[ArrayIndexPlan, "operands", {Length[shapes], Length[inputs]}, <|"Shapes" -> shapes|>]
     ];
 
-    indexExecutionPlan[analysis, indexSolvedDescriptor[analysis["Normalized"], shapes]]
+    indexExecutionPlan[analysis, indexSolvedDescriptor[analysis["Normalized"], shapes], operation]
 ]
 
 
@@ -382,6 +419,17 @@ indexSolvedPlan[analysis_, shapes_] := With[{inputs = analysis["Normalized"]["In
 indexPlanFor[HoldPattern[ArrayIndexPlan[plan_ ? indexPlanQ]], _, _] := plan
 
 indexPlanFor[_, analysis_, operands_] := indexSolvedPlan[analysis, indexOperandDimensions /@ operands]
+
+(* The steps a prepared plan carries are a contraction's.  A reduction and an
+   application lower their own, for the function they are given, from the same
+   analysis and the same solved sizes, so what a prepared plan saves them is the
+   parse and the solve. *)
+
+indexOperationPlan[HoldPattern[ArrayIndexPlan[plan_ ? indexPlanQ]], _, _, operation_] :=
+    indexExecutionPlan[plan["Analysis"], plan["Solved"], operation]
+
+indexOperationPlan[_, analysis_, operands_, operation_] :=
+    indexSolvedPlan[analysis, indexOperandDimensions /@ operands, operation]
 
 
 (* ArrayIndexPlan's second argument is a list of dimension lists when every
@@ -402,17 +450,21 @@ indexPlanShapes[analysis_, spec_] := With[{ranks = Length /@ analysis["Normalize
 
 (* A contraction takes its operands as a list, so a List argument IS the operand
    list and anything else is the single operand it stands for.  A rearrangement
-   takes exactly one operand, so the two readings of a List collide and the
-   descriptor breaks the tie: a one-element list whose element has the rank the
-   input shape names is the wrapped spelling, and everything else is the operand
-   itself.  Every List type-checks under at most one of the two readings, so the
-   tie is settled where it is decidable rather than by convention. *)
+   and a reduction take exactly one operand, so the two readings of a List
+   collide and the descriptor breaks the tie: a one-element list whose element
+   has the rank the input shape names is the wrapped spelling, and everything
+   else is the operand itself.  Every List type-checks under at most one of the
+   two readings, so the tie is settled where it is decidable rather than by
+   convention.  An application takes as many operands as its descriptor has
+   input shapes, and reads its argument one way or the other by that count. *)
 
 indexOperands[ArrayIndexContract, _, arrays_List] := arrays
 
 indexOperands[ArrayIndexContract, _, array_] := {array}
 
-indexOperands[ArrayIndexTransform, analysis_, arg_] :=
+indexOperands[ArrayIndexApply, analysis_, arrays_List] /; Length[analysis["Normalized"]["Inputs"]] =!= 1 := arrays
+
+indexOperands[_, analysis_, arg_] :=
     If[ MatchQ[arg, {_}] && (Length /@ analysis["Normalized"]["Inputs"]) === {Length[indexOperandDimensions[First[arg]]]},
         arg,
         {arg}
@@ -432,6 +484,63 @@ indexExecuted[sym_, spec_, arg_, bindings_, opts_] := Module[{analysis, operands
         operands,
         sym === ArrayIndexContract && indexOption[sym, opts, "Inactive"]
     ]
+]
+
+
+(* A reduction whose value is a sum over the block is a contraction, and "mean"
+   the same one scaled, so both are lowered as contractions and keep whatever
+   tier the operand has.  Every other reducer is called on the entries. *)
+
+indexReduced[f_, spec_, arg_, bindings_, opts_] := Module[{analysis, operands, reducer, plan},
+    If[ StringQ[f] && ! MemberQ[$indexReducers, f],
+        indexFail[ArrayIndexReduce, "reducer", {f, $indexReducers}, <||>]
+    ];
+    analysis = indexAdmitEffects[indexAnalysisFor[spec, bindings, opts, ArrayIndexReduce], ArrayIndexReduce];
+    operands = indexOperands[ArrayIndexReduce, analysis, arg];
+    reducer = indexReducerName[f, First[operands]];
+    plan = indexOperationPlan[spec, analysis, operands,
+        If[ MemberQ[{"sum", "mean"}, reducer],
+            <|"Operation" -> "Contract", "Mean" -> reducer === "mean"|>,
+            <|"Operation" -> "Reduce", "Function" -> reducer|>
+        ]
+    ];
+    If[ MemberQ[{"sum", "mean"}, reducer],
+        indexExecutePlan[plan, operands],
+        indexExecuteReduction[plan, indexNativeOperands[plan, operands], reducer, indexReducedCount[analysis, plan["AxisSizes"]]]
+    ]
+]
+
+(* The number of entries in a block: the reduced axes are the ones the output
+   drops, each counted once however many slots carry it. *)
+indexReducedCount[analysis_, sizes_] :=
+    Times @@ Lookup[sizes, Complement[Catenate[analysis["InputFrames"]], analysis["OutputFrame"]]]
+
+
+(* Two elementwise applications are structural and are lowered so, which is what
+   keeps the containers and the tiers a call on elements cannot: a product of
+   aligned operands is the contraction that ties their shared axes, and a
+   function of one operand is ArrayMap over its rearrangement, taken for every
+   container but the dense arrays and the quantities whose elements are read
+   directly. *)
+
+indexApplied[f_, spec_, arg_, bindings_, opts_] := Module[{analysis, operands, elementwise, plan, native},
+    If[ StringQ[f] && ! MemberQ[$indexBlockFunctions, f],
+        indexFail[ArrayIndexApply, "function", {f, $indexBlockFunctions}, <||>]
+    ];
+    analysis = indexAdmitEffects[indexAnalysisFor[spec, bindings, opts, ArrayIndexApply], ArrayIndexApply];
+    operands = indexOperands[ArrayIndexApply, analysis, arg];
+    elementwise = indexTargetedAxes[analysis] === {};
+    If[ elementwise && f === Times,
+        Return[indexExecutePlan[indexPlanFor[spec, analysis, operands], operands], Module]
+    ];
+    plan = indexOperationPlan[spec, analysis, operands, <|"Operation" -> "Apply", "Function" -> f|>];
+    native = indexNativeOperands[plan, operands];
+    If[ elementwise && Length[native] === 1 && ArrayContainerQ[First[native]] && ! MatchQ[First[native], _List | _QuantityArray],
+        With[{moved = indexExecutePlan[indexPlanFor[spec, analysis, operands], operands]},
+            Return[ArrayMap[f, moved, {ArrayRank[moved]}], Module]
+        ]
+    ];
+    indexExecuteApplication[plan, native, f]
 ]
 
 
@@ -514,6 +623,24 @@ ArrayIndexContract[spec_, arrays_, bindings : {(_Rule | _RuleDelayed) ...} : {},
         ]]) =!= $indexFailed
     ]
 
+ArrayIndexReduce[f_, spec_, arg_, bindings : {(_Rule | _RuleDelayed) ...} : {}, opts : ((_Rule | _RuleDelayed) ...)] :=
+    Module[{result},
+        result /; (result = Block[{$indexCheckedPlan = indexCheckedPlanData[spec]}, catchIndexFailure[
+            indexCheckOptions[ArrayIndexReduce, spec, {opts}];
+            indexCheckBindings[spec, bindings];
+            indexReduced[f, spec, arg, bindings, {opts}]
+        ]]) =!= $indexFailed
+    ]
+
+ArrayIndexApply[f_, spec_, arrays_, bindings : {(_Rule | _RuleDelayed) ...} : {}, opts : ((_Rule | _RuleDelayed) ...)] :=
+    Module[{result},
+        result /; (result = Block[{$indexCheckedPlan = indexCheckedPlanData[spec]}, catchIndexFailure[
+            indexCheckOptions[ArrayIndexApply, spec, {opts}];
+            indexCheckBindings[spec, bindings];
+            indexApplied[f, spec, arrays, bindings, {opts}]
+        ]]) =!= $indexFailed
+    ]
+
 
 (* === properties === *)
 
@@ -559,9 +686,7 @@ indexPatternProperty[data_, "OutputRank"] := Length[First[data["Normalized"]["Ou
    selected, so with False - the mode in which a repeated name alone contracts,
    and target wrappers are ignored - it is empty. *)
 indexPatternProperty[data_, "Targets"] := With[{analysis = indexPatternAnalysis[data]},
-    With[{normalized = analysis["Normalized"], frames = analysis["InputFrames"]},
-        DeleteDuplicates[Map[indexAxisLabel[normalized, frames[[#[[1]], #[[2]]]]] &, analysis["TargetedOccurrences"]]]
-    ]
+    Map[indexAxisLabel[analysis["Normalized"], #] &, indexTargetedAxes[analysis]]
 ]
 
 indexPatternProperty[_, "Properties"] := $indexPatternProperties

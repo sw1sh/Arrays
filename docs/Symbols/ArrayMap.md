@@ -5,7 +5,7 @@ Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayMap
 Keywords: [map, elementwise, sparse array, packed array, level specification, container preservation]
-SeeAlso: [ArrayReplaceAll, ArrayConjugate, ArrayMaterialize, ArrayPack, ArrayTranspose, ArrayPart, SimplifyArray, ArrayExplicitValues]
+SeeAlso: [ArrayReplaceAll, ArrayConjugate, ArrayMaterialize, ArrayPack, ArrayTranspose, ArrayPart, SimplifyArray, ArrayExplicitValues, ArrayIndexApply]
 RelatedGuides: [Arrays]
 ---
 

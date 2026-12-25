@@ -5,7 +5,7 @@ Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayIndexTransform
 Keywords: [index notation, rearrange, reshape, transpose, broadcast, unit axis, container preservation]
-SeeAlso: [ArrayIndexContract, ArrayIndexPattern, ArrayIndexPlan, ReshapeArray, ArrayTranspose, ArrayDimensions, ArrayMaterialize]
+SeeAlso: [ArrayIndexContract, ArrayIndexReduce, ArrayIndexApply, ArrayIndexPattern, ArrayIndexPlan, ReshapeArray, ArrayTranspose, ArrayDimensions, ArrayMaterialize]
 RelatedGuides: [Arrays]
 RelatedTutorials: [IndexNotation]
 ---
@@ -26,7 +26,7 @@ RelatedTutorials: [IndexNotation]
 - A literal `1` is a unit axis: it is squeezed on the input side and inserted on the output side.
 - An axis present only on the output side is repeated to the size a binding rule or an inline [Annotation]() gives it; the binding keys are [ArrayIndexPattern]()'s.
 - With no output shape given the descriptor is shape-preserving: `"DefaultOutput"` here is `"Identity"`, where a contraction infers the output from the axes occurring exactly once. See [ArrayIndexPattern]().
-- A prepared object carries the `"DefaultOutput"` its own construction resolved, and `"Identity"` is the default of [ArrayIndexTransform]() alone, so an arrowless descriptor prepared by [ArrayIndexPattern]() or [ArrayIndexPlan]() is rearranged by the contracted reading rather than by the identity one.
+- A prepared object carries the `"DefaultOutput"` its own construction resolved, and `"Identity"` is the default of [ArrayIndexTransform]() and [ArrayIndexApply]() alone, so an arrowless descriptor prepared by [ArrayIndexPattern]() or [ArrayIndexPlan]() is rearranged by the contracted reading rather than by the identity one.
 - The steps emitted are one reshape that splits composites and squeezes unit axes, one broadcast for the repeated axes, one transpose into the output order, and one reshape that merges composites and inserts unit axes, each only where it is not the identity, so a pure permutation is a single [ArrayTranspose]() and a pure split a single [ReshapeArray](). [ArrayIndexPlan]() reports the steps a descriptor emits.
 - A bare array is the operand; a one-element list whose element has the rank the input shape names is the wrapped spelling of the same operand.
 - The steps keep the container they are handed. A [SparseArray]() and a packed array come back as themselves, and a [QuantityArray]() comes back a [QuantityArray]() in its own unit, the steps running on its magnitudes. A [NumericArray](), a [TabularColumn](), a [Tabular](), a [Dataset](), an [EventSeries]() and a [ByteArray]() are materialized first and come back as plain arrays, and an [ArrayObject]() is unwrapped at the door and comes back as the bare container it holds; [ArrayIndexContract]() states the rule the unit follows.

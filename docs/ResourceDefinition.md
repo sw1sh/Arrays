@@ -23,6 +23,7 @@ The Arrays paclet is a domain-neutral abstraction over the array containers of t
 - <code>[ArrayTier]()</code>, <code>[ArrayElementDomain]()</code>, <code>[ArrayElementType]()</code>, <code>[ArrayUnify]()</code>, <code>[ArrayCoerce]()</code> order containers in the tier and element lattices, join a set of them and coerce one along them
 - <code>[ArrayExplicitValues]()</code>, <code>[ArrayExplicitPositions]()</code>, <code>[ArrayExplicitLength]()</code>, <code>[ArrayMaterialize]()</code>, <code>[ArrayPack]()</code> reach the stored values and materialize
 - <code>[ArrayTranspose]()</code>, <code>[ArrayContract]()</code>, <code>[ArrayPart]()</code>, <code>[ArrayConjugate]()</code>, <code>[ArrayVector]()</code>, <code>[ReshapeArray]()</code>, <code>[PadArray]()</code>, <code>[SimplifyArray]()</code>, <code>[ArrayName]()</code> operate structurally
+- <code>[ArrayIndexContract]()</code>, <code>[ArrayIndexTransform]()</code>, <code>[ArrayIndexReduce]()</code>, <code>[ArrayIndexApply]()</code> contract, rearrange, reduce and map over axes by name, from a descriptor <code>[ArrayIndexPattern]()</code> compiles and <code>[ArrayIndexPlan]()</code> solves
 - <code>[ArrayMap]()</code>, <code>[ArrayReplaceAll]()</code> apply functions and rules to a container
 - <code>[ArrayObject]()</code>, <code>[ArrayObjectQ]()</code> wrap a container in a self-describing handle
 

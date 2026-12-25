@@ -10,7 +10,7 @@ RelatedGuides: [Arrays]
 RelatedTutorials: [ArrayContainers]
 ---
 
-An index descriptor names the axes of each operand and the axes of the result, and everything an index operation does follows from where each name occurs. [ArrayIndexPattern]() compiles a descriptor written in the classic einsum dialect, in the identifier dialect or as a Wolfram list of shapes; [ArrayIndexPlan]() solves the size of every axis against operand shapes and emits the steps that produce the result; [ArrayIndexContract]() and [ArrayIndexTransform]() run them. Solving sizes needs shapes and nothing else, so a plan is available wherever a shape is: from bare dimension lists with no data at all, from an [ArraySymbol]() that has no elements, and from a container that has not computed its own yet. Running the steps keeps each tier: over a symbolic operand they give an inert tensor-contraction tree, over a lazy one a lazy container, and over explicit containers the computed array. This note works one matrix product through the three dialects, reads what a plan knows before any data, executes contractions, traces and hyperedges over explicit containers, and then follows the contraction that has no elements to run on: the inert tensor-contraction tree, which is itself an array container this paclet shapes, joins and materializes on demand.
+An index descriptor names the axes of each operand and the axes of the result, and everything an index operation does follows from where each name occurs. [ArrayIndexPattern]() compiles a descriptor written in the classic einsum dialect, in the identifier dialect or as a Wolfram list of shapes; [ArrayIndexPlan]() solves the size of every axis against operand shapes and emits the steps that produce the result; [ArrayIndexContract]() and [ArrayIndexTransform]() run them, and [ArrayIndexReduce]() and [ArrayIndexApply]() call a function on the axes a descriptor marks. Solving sizes needs shapes and nothing else, so a plan is available wherever a shape is: from bare dimension lists with no data at all, from an [ArraySymbol]() that has no elements, and from a container that has not computed its own yet. Running the steps keeps each tier: over a symbolic operand they give an inert tensor-contraction tree, over a lazy one a lazy container, and over explicit containers the computed array. This note works one matrix product through the three dialects, reads what a plan knows before any data, executes contractions, traces and hyperedges over explicit containers, and then follows the contraction that has no elements to run on: the inert tensor-contraction tree, which is itself an array container this paclet shapes, joins and materializes on demand.
 
 <!-- #| annotation: 04.09.26: Design review - the note is organized around what the four symbols share: a
 plan is solved from shapes, so ArrayIndexPlan answers on every tier, and every step lowers to a primitive that
@@ -36,7 +36,7 @@ about. -->
 
 A descriptor is a list of input shapes together with a list of output shapes. Each term of an input shape names one axis of the operand standing in that position, an axis name carried onto the output shape is an axis of the result, and an axis name absent from the output is summed over every slot that carries it.
 
-A string descriptor with no space in it is tokenized character by character, so each letter is one axis. A string containing a space is tokenized by identifier instead, which is what keeps multi-character axis names. The Wolfram dialect writes the same shapes as lists of blanks under [RuleDelayed](), which holds the output shapes so that a bare output symbol names an axis rather than standing for its global value.
+A string descriptor with no space, bracket or parenthesis in it is tokenized character by character, so each letter is one axis. Any other string is tokenized by identifier instead, which is what keeps multi-character axis names. The Wolfram dialect writes the same shapes as lists of blanks under [RuleDelayed](), which holds the output shapes so that a bare output symbol names an axis rather than standing for its global value.
 
 The classic einsum spelling of a matrix product contracts the shared axis `j`:
 
@@ -326,9 +326,61 @@ ArrayIndexContract["ij,jk", {{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}]
 
 <!-- => {{19, 22}, {43, 50}} -->
 
+## Functions Over Axes
+
+A contraction sums the axes the output drops. Any other function of an axis needs to be told which axis is its own, and a target does that: `[s]` in a string and `#s` in a list of shapes. [ArrayIndexReduce]() gives one value for each block of entries the targeted axes span, and [ArrayIndexApply]() gives a function the block itself and lays out what comes back. Both read a descriptor the way a contraction does, so an axis keeps its name whichever function acts on it, and neither needs its position.
+
+A bracket marks the axis a reduction takes away, here the largest entry of each row:
+
+```wl
+ArrayIndexReduce["max", "b [s]", {{1, 5, 3}, {7, 2, 6}}]
+```
+
+<!-- => {5, 7} -->
+
+---
+
+Any function of a list reduces the same axis:
+
+```wl
+ArrayIndexReduce[Median, "b [s]", {{1, 5, 3}, {7, 2, 6}}]
+```
+
+<!-- => {3, 6} -->
+
+---
+
+A target on an axis the output keeps marks a block, and the function gives the block back:
+
+```wl
+ArrayIndexApply[Reverse, "b [s] -> b s", {{1, 5, 3}, {7, 2, 6}}]
+```
+
+<!-- => {{3, 5, 1}, {6, 2, 7}} -->
+
+---
+
+With no target the function is applied to entries, and an operand that lacks an axis is broadcast along it:
+
+```wl
+ArrayIndexApply[Plus, "b s, s -> b s", {{{1, 5, 3}, {7, 2, 6}}, {10, 20, 30}}]
+```
+
+<!-- => {{11, 25, 33}, {17, 22, 36}} -->
+
+---
+
+An effect says which of these an axis is: a targeted axis the output keeps is a `"TargetBlock"`:
+
+```wl
+ArrayIndexPattern["b [s] -> b s"]["Effects"]
+```
+
+<!-- => {<|"Effect" -> "Carried", "Axis" -> 1, "Inputs" -> {{1, 1}}, "Outputs" -> {{1, 1}}|>, <|"Effect" -> "TargetBlock", "Axis" -> 2, "Inputs" -> {{1, 2}}, "Outputs" -> {{1, 2}}|>} -->
+
 ## Containers Through the Steps
 
-Container preservation is a property of the steps rather than of one descriptor: the executors hand the operands to the primitives the steps lower to, and give back the container those primitives build. A [SparseArray]() and a packed array reach the steps intact, and an operand set of [SparseArray]() with background zero comes back a [SparseArray]() whatever steps the descriptor emits, a rank-0 result being an ordinary number with no [SparseArray]() to build. Where an operand is dense or its background is not zero, the steps decide: a scaling keeps the [SparseArray](), and a contraction summing an axis between such operands comes back a plain array carrying the same values. For a [QuantityArray]() the unit is lifted off, the steps run on the magnitudes, and the product of the units goes back on. A [NumericArray](), a [TabularColumn](), a [Tabular](), a [Dataset](), an [EventSeries]() and a [ByteArray]() are materialized at the door, [TensorProduct]() having no evaluation on those heads, and the result is a plain array. [ArrayIndexTransform]() runs the rearranging half of the same machinery through the same door.
+Container preservation is a property of the steps rather than of one descriptor: the executors hand the operands to the primitives the steps lower to, and give back the container those primitives build. A [SparseArray]() and a packed array reach the steps intact, and an operand set of [SparseArray]() with background zero comes back a [SparseArray]() whatever steps the descriptor emits, a rank-0 result being an ordinary number with no [SparseArray]() to build. Where an operand is dense or its background is not zero, the steps decide: a scaling and an outer product keep the [SparseArray](), and a contraction summing an axis between such operands comes back a plain array carrying the same values. For a [QuantityArray]() the unit is lifted off, the steps run on the magnitudes, and the product of the units goes back on. A [NumericArray](), a [TabularColumn](), a [Tabular](), a [Dataset](), an [EventSeries]() and a [ByteArray]() are materialized at the door, [TensorProduct]() having no evaluation on those heads, and the result is a plain array. [ArrayIndexTransform]() runs the rearranging half of the same machinery through the same door.
 
 A contraction over [SparseArray]() operands comes back a [SparseArray]():
 

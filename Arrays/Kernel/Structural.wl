@@ -223,7 +223,16 @@ expandedOperands[arrays_List] := Replace[arrays, a_ ? lazyContainerQ :> ArrayMat
    but not beside an inactive one, so a node that writes its deltas inactive
    reaches the contraction with its operands still packed, and the index layer's
    plans write theirs that way.  Where the delta route declines, the deltas are
-   activated before any other clause sees them. *)
+   activated before any other clause sees them.
+
+   A node with no delta takes the route too where a contraction group has three
+   or more slots, which is a hyperedge that is summed.  TensorContract reduces a
+   product by pairs and leaves such a group standing, and activating the product
+   to contract it builds every entry of it: n^3 of them for the sum over i of
+   u[i] v[i] w[i].  Read as a class the index is a batch index of the first two
+   operands contracted and is summed against the last, which costs n.  One
+   operand has no product to build, and its groups are left to TensorContract
+   whatever their length. *)
 
 $deltaHead = SymbolicDeltaProductArray | Inactive[SymbolicDeltaProductArray];
 
@@ -286,6 +295,10 @@ deltaPartnerArray[a_SymmetrizedArray] := SparseArray[a]
 deltaPartnerArray[a_QuantityArray] /; ListQ[a["UnitBlock"]] := Normal[a]
 
 deltaPartnerArray[a_] := a
+
+(* Dimensions counts the arguments of any head, and answers {2} for the scalars
+   Sqrt[2] and x + y, so a factor is told from an array before it is asked. *)
+deltaPartnerDimensions[a_] := If[ArrayQ[a], Dimensions[a], {}]
 
 (* The delta the deltas alone leave: the identity where the groups pair each
    index of the first half with its counterpart in the second, the all-ones array
@@ -444,7 +457,10 @@ deltaEmbed[values_, slotOf_List, dims_List] := With[{s = SparseArray[values]},
     ]
 ]
 
-deltaContract[arrays_List, c_] /; ! AnyTrue[arrays, deltaOperandQ] := Missing["NotApplicable"]
+classRouteQ[arrays_List, c_] :=
+    AnyTrue[arrays, deltaOperandQ] || Length[arrays] > 1 && MatchQ[c, {___, {_, _, __}, ___}]
+
+deltaContract[arrays_List, c_] /; ! classRouteQ[arrays, c] := Missing["NotApplicable"]
 
 (* What a contraction does with its indices depends on the operands' shapes,
    which slots the deltas tie and the slot groups, and on nothing in the
@@ -524,7 +540,7 @@ deltaContract[arrays_List, c_] := Module[
         ConstantArray[{}, Length[arrays]],
         Join[
             Thread[Flatten[Position[deltaQ, True, {1}]] -> Map[deltaDimensions, Pick[arrays, deltaQ]]],
-            Thread[Flatten[Position[deltaQ, False, {1}]] -> Map[Dimensions, partners]]
+            Thread[Flatten[Position[deltaQ, False, {1}]] -> Map[deltaPartnerDimensions, partners]]
         ]
     ];
     (* the classes are counted, compared and built over integer dimensions; a
@@ -944,9 +960,9 @@ contractJoin[arrays_, c_] := deferredActivate[TensorContract[First[arrays], c]] 
    time: activating it materializes every element of the outer product - 40^4
    elements for a pair of 40x40 operands - to arrive back at the same inert
    contraction.  The slots are therefore read off the SPECIFICATION and not off
-   what TensorContract returned, because a standing node also means a hyperedge,
-   a group of three or more slots spanning operands, which has no pairwise
-   reduction and for which activating the product IS the contraction.
+   what TensorContract returned, because a standing node also means a hyperedge
+   over operands the delta route declines, a QuantityArray among them, which has
+   no pairwise reduction and for which activating the product IS the contraction.
 
    What makes a specification actionable is what TensorContract's own lvrank and
    lvreps messages report: every slot names a level the operands have, and names

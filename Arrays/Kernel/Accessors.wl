@@ -191,9 +191,10 @@ deferredDeltaContractions[leaf_] := leaf
    are these.  Shared rather than restated, so the two routes cannot drift. *)
 deferredActivate[expr_] := Activate[deferredScaleOut[expr], $inactiveNodeHeads]
 
-(* A product of scalars - the inactive result of an index contraction whose
-   operands all have rank 0 - has no array to defer, and it multiplies out. *)
-ArrayMaterialize[Inactive[Times][xs___]] /; AllTrue[{xs}, ! ArrayContainerQ[#] && ArrayRank[#] === 0 &] := Times[xs]
+(* A product of scalars alone - the inactive result of an index contraction
+   whose operands all have rank 0, or what a full contraction of symbols comes to
+   once they have values - has no array to defer, and it multiplies out. *)
+ArrayMaterialize[Inactive[TensorProduct | Times][xs___]] /; AllTrue[{xs}, ! ArrayContainerQ[#] && ArrayRank[#] === 0 &] := Times[xs]
 
 ArrayMaterialize[a_ ? ArraySymbolicQ] := a
 
@@ -224,17 +225,27 @@ deferredScaleOut[node_ ? deferredScaleNodeQ] :=
 
 deferredScaleOut[leaf_] := leaf
 
-deferredScaleProduct[node : Inactive[TensorProduct][args__]] :=
+deferredScaleProduct[Inactive[TensorProduct][args__]] :=
     With[
         {
             scalars = Select[{args}, ArrayDimensions[#] === {} &],
             rest = Select[{args}, ArrayDimensions[#] =!= {} &]
         },
         If[ scalars === {} || rest === {},
-            node,
+            Inactive[TensorProduct] @@ deferredProductOperands[{args}],
             Activate[Inactive[TensorProduct] @@ scalars, $inactiveNodeHeads] *
-                Activate[Inactive[TensorProduct] @@ rest, $inactiveNodeHeads]
+                Activate[Inactive[TensorProduct] @@ deferredProductOperands[rest], $inactiveNodeHeads]
         ]
+    ]
+
+(* TensorProduct threads a List over the operands after it, so a SparseArray
+   behind one comes back as a List of SparseArrays, where the other order gives
+   one SparseArray.  A zero of the sparse operand is a zero of every product it
+   is in whichever comes first, so the dense operands go in sparse as well. *)
+deferredProductOperands[args_List] :=
+    If[ AnyTrue[args, MatchQ[#, _SparseArray] &],
+        Replace[args, a_List :> SparseArray[a], {1}],
+        args
     ]
 
 

@@ -725,6 +725,63 @@ VerificationTest[
     TestID -> "delta-a-hyperedge-across-three-operands-is-summed-or-kept"
 ]
 
+(* A summed hyperedge needs no delta to be contracted by its index: a group of
+   three or more slots over several operands gives the contraction of the
+   product without the product being built, whose entries number 10^12 for the
+   first of these. *)
+VerificationTest[
+    Block[{u, v, w, a, b},
+        BlockRandom[
+            {u, v, w} = RandomReal[1, {3, 10^4}]; {a, b} = RandomReal[1, {2, 300, 40}],
+            RandomSeeding -> 5
+        ];
+        MemoryConstrained[
+            {
+                Abs[ArrayContract[Inactive[TensorProduct][u, v, w], {{1, 2, 3}}] - Total[u v w]] < 10^-8,
+                Max[Abs[ArrayContract[Inactive[TensorProduct][Take[w, 300], a, b], {{1, 2, 4}}] - Transpose[a] . (Take[w, 300] b)]] < 10^-9,
+                Abs[ArrayContract[Inactive[TensorProduct][a, a, b], {{1, 3, 5}, {2, 4, 6}}] - Total[a^2 b, 2]] < 10^-8,
+                Head[ArrayContract[Inactive[TensorProduct] @@ Map[SparseArray, {Take[w, 300], a, b}], {{1, 2, 4}}]]
+            },
+            5 10^7
+        ]
+    ],
+    {True, True, True, SparseArray},
+    TestID -> "contract-a-summed-hyperedge-builds-no-product"
+]
+
+(* A scalar factor may be any expression: Dimensions counts the arguments of
+   Sqrt[2] and of x + y, and neither is a vector of two entries. *)
+VerificationTest[
+    Map[
+        Function[scalar,
+            Expand[ArrayContract[
+                Inactive[TensorProduct][{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}, scalar, SymbolicDeltaProductArray[{2, 2, 2}, {{1, 2, 3}}]],
+                {{1, 5}, {3, 6}, {2, 4}}
+            ]] === Expand[scalar {17, 53}]
+        ],
+        {2, Sqrt[2], x + y, Cos[t], 1 / x}
+    ],
+    {True, True, True, True, True},
+    TestID -> "delta-a-compound-scalar-is-a-factor"
+]
+
+(* The outer product of a dense operand and a sparse one is one SparseArray
+   whichever comes first. *)
+VerificationTest[
+    With[{dense = {1, 2}, sparse = SparseArray[{0, 3, 0}]},
+        Map[
+            Function[node, With[{product = ArrayContract[node, {}]}, {Head[product], Normal[product]}]],
+            {Inactive[TensorProduct][dense, sparse], Inactive[TensorProduct][sparse, dense], Inactive[TensorProduct][3, dense, sparse]}
+        ]
+    ],
+    {
+        {SparseArray, {{0, 3, 0}, {0, 6, 0}}},
+        {SparseArray, {{0, 0}, {3, 6}, {0, 0}}},
+        {SparseArray, {{0, 9, 0}, {0, 18, 0}}}
+    },
+    TestID -> "contract-a-dense-by-sparse-outer-product-is-sparse"
+]
+
 (* An operand two of whose slots fall in one class contributes its diagonal.
    On a SparseArray that diagonal is read off the nonzero positions: Transpose
    with a repeated level takes down the kernel when the array has nonzero

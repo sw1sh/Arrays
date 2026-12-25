@@ -1603,9 +1603,10 @@ VerificationTest[
 
 (* A set that mixes SparseArray and dense operands comes back in the container
    the kernel's own arithmetic gives the same operands, neither densified nor
-   sparsified beyond it: a summed index follows Dot, an elementwise product or a
-   scaling follows Times, and an outer product follows TensorProduct, which
-   keeps the container of its first factor. *)
+   sparsified beyond it: a summed index follows Dot, and an elementwise product
+   or a scaling follows Times.  An outer product is sparse where a factor is:
+   TensorProduct gives a List of SparseArrays when the dense factor comes first,
+   which is an operand set and not an array to a contraction that takes it. *)
 VerificationTest[
     With[{s = SparseArray[{{1, 0, 2}, {0, 3, 0}}], d = {{1, 2}, {3, 4}, {5, 6}}, dv = {7, 8, 9}, sv = SparseArray[{1, 0, 3}],
           s3 = SparseArray[{{{1, 0}, {0, 2}}, {{0, 3}, {4, 0}}}], d3 = {{{1, 1}, {2, 2}}, {{3, 3}, {4, 4}}}},
@@ -1621,7 +1622,7 @@ VerificationTest[
                 {ArrayIndexContract["ij,j->ij", {s, dv}], s {dv, dv}},
                 {ArrayIndexContract["bij,bij->bij", {s3, d3}], s3 d3},
                 {ArrayIndexContract["i,j->ij", {sv, {1, 2}}], TensorProduct[sv, {1, 2}]},
-                {ArrayIndexContract["i,j->ij", {{1, 2}, sv}], TensorProduct[{1, 2}, sv]}
+                {ArrayIndexContract["i,j->ij", {{1, 2}, sv}], SparseArray[TensorProduct[{1, 2}, sv]]}
             }
         ]
     ],

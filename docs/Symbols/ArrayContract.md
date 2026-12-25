@@ -17,7 +17,7 @@ RelatedGuides: [Arrays]
 
 ## Details & Options
 
-- *pairs* is a list of slot groups <code>{{$s_1$, $t_1$}, ...}</code>, as in [TensorContract](). A group of two slots is an ordinary contraction, a group of one slot sums that slot, and a group of three or more is a generalized trace over the slots it names.
+- *pairs* is a list of slot groups <code>{{$s_1$, $t_1$}, ...}</code>, as in [TensorContract](). A group of two slots is an ordinary contraction, a group of one slot sums that slot, and a group of three or more is a generalized trace over the slots it names. Over the operands of a node such a group is contracted as one index the operands share, and their outer product is not built.
 - Every slot names a level the operands have, and names it once. A specification that does not is left as an inactive [TensorContract]() node, without the tensor product being built.
 - A [List]() argument is one array, whose own levels the *pairs* number: contracting the two levels of a plain nested-list matrix is its trace, matching its [SparseArray]() form. The equivalence holds for a [List]() whose elements are not themselves array containers; a list that holds one is read as an operand set given in place of a node and is declined.
 - An operand set is spelled as an inactive [TensorProduct](), over whose concatenated operand levels the *pairs* run. A list that holds an array container and is not a list of plain [List]()s is such a set given in place of a node, and gives an `ArrayContract::operands` message and stays unevaluated. A declined call is not an array container: it has no tier and no dimensions, no accessor answers for it, and [Normal]() of it is the call itself, its operands unconverted.

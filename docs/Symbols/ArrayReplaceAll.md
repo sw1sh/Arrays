@@ -17,11 +17,12 @@ RelatedGuides: [Arrays]
 
 - On a lazy container the whole expression is substituted at once, so substituting all parameters evaluates the array-valued function a single time and returns an explicit (typically packed) array. An array-valued [Piecewise]() whose condition becomes decidable collapses to the branch value the same way.
 - A bare array-valued [InterpolatingFunction]() carries no free parameter for a rule to bind: its parameter is positional, bound only by applying the function, so rules give the container back unchanged with its value grid untouched. An applied [InterpolatingFunction]() substitutes in its argument positions only, never inside the object, so a rule keyed on a number its grid happens to contain leaves the grid as it is.
-- An unapplied [Function]() is the exception in form only, since its parameters are bound rather than free: a rule keyed on every parameter applies the [Function](), again a single whole-array evaluation, and the result is repacked.
+- An unapplied [Function]() is the exception in form only, since its parameters are bound rather than free: a rule keyed on every parameter applies the [Function](), again a single whole-array evaluation, and a list it gives is repacked.
 - A rule keyed on only some parameters of a [Function]() curries, giving a [Function]() of the parameters that are still free; the remaining rules rewrite the free symbols of the body and keep the container lazy.
 - The same bound-parameter treatment reaches an unapplied [Function]() carried inside an explicit container, such as the per-scalar expansion of a [Function]() container or a single element taken out of it. Plain [ReplaceAll]() would instead rewrite the parameter specification, producing a [Function]() whose parameter is a value.
+- Where the value of a lazy container is itself an atom the *rules* go through its entries: a [SparseArray]() stays one, and a [QuantityArray]() keeps its unit.
 - On a [SparseArray]() the *rules* map over the explicit values and the implicit (background) value, preserving the [SparseArray]() container.
-- Structured atoms such as [SymmetrizedArray]() materialize through [Normal]() before substitution, densifying, so the *rules* reach the elements; plain [ReplaceAll]() returns the atom with its elements untouched.
+- Structured atoms such as [SymmetrizedArray]() and [SymmetricMatrix]() materialize through [Normal]() before substitution, densifying, so the *rules* reach the elements; plain [ReplaceAll]() returns the atom with its elements untouched.
 - Wrapper containers ([QuantityArray](), [Tabular](), ...) substitute on their materialized data; for a [QuantityArray]() the *rules* see the magnitudes.
 - Any other container, including plain lists and symbolic containers, uses [ReplaceAll]() directly, so a rule can for example rename a [MatrixSymbol]().
 
@@ -143,6 +144,16 @@ ArrayReplaceAll[rotation, th -> 0.5]
 ```
 
 <!-- => {{0.8775825618903728, -0.479425538604203}, {0.479425538604203, 0.8775825618903728}} -->
+
+---
+
+An array the [Function]() gives as a [QuantityArray]() keeps its unit:
+
+```wl
+ArrayReplaceAll[Function[t, QuantityArray[{t, 2 t}, "Meters"]], t -> 3]
+```
+
+<!-- => a QuantityArray summary box: dimensions {2}, unit meters; magnitudes are {3, 6} -->
 
 ---
 

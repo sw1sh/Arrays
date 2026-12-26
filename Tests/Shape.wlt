@@ -208,6 +208,12 @@ VerificationTest[
 ]
 
 VerificationTest[
+    {ArrayNumericQ[QuantityArray[{1, 2}, "Meters"]], ArrayNumericQ[QuantityArray[{x, 2}, "Meters"]]},
+    {True, False},
+    TestID -> "Wrapper-QuantityArray-numericq-follows-magnitudes"
+]
+
+VerificationTest[
     ArrayNumericQ[TabularColumn[{"a", "b"}]],
     False,
     TestID -> "Wrapper-TabularColumn-string-column-not-numeric"

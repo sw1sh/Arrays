@@ -37,6 +37,7 @@ PackageScope[lazyRebuildableQ]
 PackageScope[lazyStructuralOp]
 PackageScope[lazyDeclarableQ]
 PackageScope[scopedReplaceAll]
+PackageScope[arrayAtomQ]
 
 (* The explicit-to-lazy tier lift that ArrayCoerce in Types.wl performs.  It
    lives here, beside the head it constructs, so that the no-other-file-names-a-
@@ -213,6 +214,61 @@ scopedReplaceAll[expr_, rules_] := With[{pattern = boundFormPattern[]},
         ReplaceAll[expr, Prepend[normalizeRules[rules], b : pattern :> lazySubstitute[b, rules]]]
     ]
 ]
+
+
+(* === array atoms ===
+
+   A SparseArray, a QuantityArray and a structured matrix are ATOMS: ReplaceAll
+   finds nothing inside one, and neither does the application of a Function, so a
+   lazy container whose value is such an array would give it back with its
+   parameter in it, whatever the argument.  Two things follow.
+
+   A substitution into the value of a lazy container goes through the atom's own
+   entries (valueReplaceAll).  A SparseArray stays one and a QuantityArray keeps
+   its unit; any other structured atom gives its Normal form, as it does where it
+   is the container itself.
+
+   A value written into the body of a Function is written as the CALL that builds
+   it (heldValue), which is an ordinary expression until the Function is applied.
+   An atom that is numeric throughout, the background of a SparseArray included,
+   has nothing to substitute and goes in as it is. *)
+
+arrayAtomQ[a_] := AtomQ[a] && ArrayQ[a]
+
+valueReplaceAll[a_, {}] := a
+
+valueReplaceAll[a_QuantityArray, rules_] := QuantityArray[valueReplaceAll[QuantityMagnitude[a], rules], a["UnitBlock"]]
+
+valueReplaceAll[a_ ? arrayAtomQ, rules_] := ArrayReplaceAll[a, rules]
+
+valueReplaceAll[expr_, rules_] := scopedReplaceAll[expr, rules]
+
+
+heldValue[a_ ? arrayAtomQ] := heldAtom[a] /; ! numericAtomQ[a]
+
+heldValue[expr_] := Hold[Evaluate[expr]]
+
+
+numericAtomQ[a_QuantityArray] := numericAtomQ[QuantityMagnitude[a]]
+
+numericAtomQ[a_] := ArrayQ[a, _, NumericQ]
+
+
+heldAtom[a_SparseArray] := With[
+    {
+        dims = Dimensions[a],
+        background = a["Background"],
+        structure = {a["RowPointers"], a["ColumnIndices"]},
+        values = a["NonzeroValues"]
+    },
+    Hold[SparseArray[Automatic, dims, background, {1, structure, values}]]
+]
+
+heldAtom[a_QuantityArray] := With[{unit = a["UnitBlock"]},
+    Replace[heldValue[QuantityMagnitude[a]], Hold[magnitudes_] :> Hold[QuantityArray[magnitudes, unit]]]
+]
+
+heldAtom[a_] := heldValue[Normal[a]]
 
 
 (* === caller-declared shapes ===
@@ -591,8 +647,8 @@ functionBody[f_Function] := If[
 
 functionRewrap[f_Function, body_] := If[
     functionSlotFormQ[f],
-    Function @@ {Take[$formalVariables, functionArity[f]], body},
-    Function @@ Append[Extract[f, 1, Hold], body]
+    functionCurry[Take[$formalVariables, functionArity[f]], body],
+    Function @@ Join[Extract[f, 1, Hold], heldValue[body]]
 ]
 
 
@@ -705,7 +761,7 @@ boundRulePattern[vars_] := HoldPattern[Rule | RuleDelayed][Alternatives @@ vars,
    HoldAll, so the body written into the new wrapper is not re-evaluated, and the
    parameters are the container's own, so nothing is renamed or captured. *)
 
-functionCurry[vars_List, body_] := Function @@ {vars, body}
+functionCurry[vars_List, body_] := Function @@ Join[Hold[vars], heldValue[body]]
 
 functionSubstitute[f_Function, rules_] := Module[{vars, all, bound, free, boundVars, restVars},
     vars = functionVariables[f];
@@ -715,10 +771,11 @@ functionSubstitute[f_Function, rules_] := Module[{vars, all, bound, free, boundV
     boundVars = Union[Cases[bound, HoldPattern[Rule | RuleDelayed][v_, _] :> v]];
     Which[
         vars =!= {} && Length[boundVars] === Length[vars],
-        (* Every parameter is bound: one closure call for the whole array.  The
-           output of a Function is unpacked, so it is repacked here; the
-           remaining free rules apply to the explicit result. *)
-        ArrayPack[ReplaceAll[f @@ (vars /. bound), free]],
+        (* Every parameter is bound: one closure call for the whole array.  A
+           List a Function gives is unpacked, so it is repacked here, and an
+           array of any other head is the value as it stands; the remaining free
+           rules apply to the explicit result. *)
+        Replace[valueReplaceAll[f @@ (vars /. bound), free], value_List :> ArrayPack[value]],
 
         boundVars =!= {},
         (* SOME parameters are bound: the container curries rather than applies.
@@ -728,7 +785,7 @@ functionSubstitute[f_Function, rules_] := Module[{vars, all, bound, free, boundV
            free-rules-only branch would give - the original container with the
            binding silently dropped. *)
         restVars = DeleteCases[vars, Alternatives @@ boundVars];
-        functionCurry[restVars, ReplaceAll[functionBody[f], Join[bound, free]]],
+        functionCurry[restVars, valueReplaceAll[functionBody[f], Join[bound, free]]],
 
         True,
         (* ReplaceAll on the container itself is scope-safe here because the
@@ -768,8 +825,10 @@ RegisterLazyHead[Function, <|
 
 lazyConstant[a_] := lazyConstantOf[If[ArrayQ[a], a, ArrayMaterialize[a]]]
 
-lazyConstantOf[a_] := With[{v = SelectFirst[$formalVariables, FreeQ[a, #] &, First[$formalVariables]]},
-    Function @@ {v, a}
+lazyConstantOf[a_] := With[{body = heldValue[a]},
+    With[{v = SelectFirst[$formalVariables, FreeQ[body, #] &, First[$formalVariables]]},
+        Function @@ Join[Hold[v], body]
+    ]
 ]
 
 
@@ -856,10 +915,26 @@ piecewiseRebuild[g_, HoldPattern[Piecewise[pairs_, default_]]] := With[{
 piecewiseRebuild[_, _] := Missing["NotRebuildable"]
 
 
+(* A branch value that is an atom is substituted into through its entries, and
+   the conditions beside it by the rules as they are. *)
+
+piecewiseSubstitute[expr : HoldPattern[Piecewise[pairs_, default_]], rules_] := If[
+    AnyTrue[piecewiseValues[expr], arrayAtomQ],
+    Piecewise[
+        Map[{valueReplaceAll[First[#], rules], scopedReplaceAll[Last[#], rules]} &, pairs],
+        valueReplaceAll[default, rules]
+    ],
+    scopedReplaceAll[expr, rules]
+]
+
+piecewiseSubstitute[expr_, rules_] := scopedReplaceAll[expr, rules]
+
+
 RegisterLazyHead[Piecewise, <|
     "ContainerQ" -> piecewiseContainerQ,
     "Dimensions" -> piecewiseDimensions,
     "Materialize" -> piecewiseMaterialize,
+    "Substitute" -> piecewiseSubstitute,
     "Rebuild" -> piecewiseRebuild
 |>]
 

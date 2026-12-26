@@ -23,7 +23,7 @@ ArrayName::usage = "ArrayName[a] gives the name of a symbolic array container: t
 
 ArrayMap::usage = "ArrayMap[f, a] maps f over the deepest elements of an explicit array container, preserving SparseArray structure and repacking packed arrays where the result packs without coercion.\nArrayMap[f, a, level] maps at the given level, densifying a SparseArray when level is not its element level {-1} or {rank}. At element level a lazy container rebuilds and stays lazy where its head supplies a lazy-preserving rebuild; a head with no rebuild, such as a ParametricFunction, and any lazy container mapped off element level materialize through ArrayMaterialize, since a map that crosses index levels commutes with no rebuild. An InterpolatingFunction whose remapped value grid stops being numeric leaves ArrayMap unevaluated. A deferred structural tree, whose leaves are all explicit, is activated and f is mapped over its elements; a leafless symbolic container applies f to the whole container at element level; otherwise ArrayMap is left unevaluated."
 
-ArrayReplaceAll::usage = "ArrayReplaceAll[a, rules] applies rules to an array container: for a lazy container the whole expression is substituted at once, so substituting all parameters evaluates the array-valued function a single time; a Function is the exception in form only, since its parameters are bound rather than free - a rule keyed on every parameter applies the Function, again a single whole-array evaluation, a rule keyed on only some of them curries and gives a Function of the parameters that are still free, and the remaining rules rewrite the free symbols of its body; the same bound-parameter treatment reaches an unapplied Function carried INSIDE an explicit container, such as the per-scalar expansion of a Function container or one element of it, which a plain ReplaceAll would rewrite into Function[0.5, ...]; for a SparseArray the rules map over the explicit values; a structured atom such as SymmetrizedArray or a wrapper container materializes first, since ReplaceAll does not penetrate such atoms; any other container uses ReplaceAll."
+ArrayReplaceAll::usage = "ArrayReplaceAll[a, rules] applies rules to an array container: for a lazy container the whole expression is substituted at once, so substituting all parameters evaluates the array-valued function a single time, and a SparseArray or a QuantityArray that is its value keeps its head; a Function is the exception in form only, since its parameters are bound rather than free - a rule keyed on every parameter applies the Function, again a single whole-array evaluation, a rule keyed on only some of them curries and gives a Function of the parameters that are still free, and the remaining rules rewrite the free symbols of its body; the same bound-parameter treatment reaches an unapplied Function carried INSIDE an explicit container, such as the per-scalar expansion of a Function container or one element of it, which a plain ReplaceAll would rewrite into Function[0.5, ...]; for a SparseArray the rules map over the explicit values; a structured atom such as SymmetrizedArray or a wrapper container materializes first, since ReplaceAll does not penetrate such atoms; any other container uses ReplaceAll."
 
 ArrayConjugate::usage = "ArrayConjugate[a] conjugates an array container, preserving SparseArray, packed and NumericArray containers, keeping a lazy container lazy where its head supplies a lazy-preserving rebuild and materializing it where it does not, and keeping symbolic containers in unevaluated form."
 
@@ -1187,15 +1187,14 @@ ArrayReplaceAll[a_SparseArray, rules_] := SparseArray[
     scopedReplaceAll[a["ImplicitValue"], rules]
 ]
 
-(* Structured atoms are substitution-opaque: sa /. rules returns a
-   SymmetrizedArray whose elements are untouched (ReplaceAll does not
-   penetrate the atom), a silent no-op.  Substitution therefore goes
-   Normal -> ReplaceAll, densifying. *)
-ArrayReplaceAll[a : _SymmetrizedArray | _StructuredArray, rules_] := scopedReplaceAll[Normal[a], rules]
-
-(* Wrapper containers substitute on the materialized data for the same
-   reason: rules cannot reach inside the wrapper atoms. *)
+(* Wrapper containers substitute on the materialized data: rules cannot reach
+   inside the wrapper atoms. *)
 ArrayReplaceAll[a_ ? wrapperExplicitQ, rules_] := scopedReplaceAll[ArrayMaterialize[a], rules]
+
+(* Structured atoms are substitution-opaque for the same reason: sa /. rules
+   returns a SymmetrizedArray or a DiagonalMatrix whose elements are untouched, a
+   silent no-op.  Substitution therefore goes Normal -> ReplaceAll, densifying. *)
+ArrayReplaceAll[a_ ? arrayAtomQ, rules_] := scopedReplaceAll[Normal[a], rules]
 
 (* Every explicit path goes through scopedReplaceAll rather than ReplaceAll: an
    explicit array can CARRY bound-parameter forms - the per-scalar expansion of a

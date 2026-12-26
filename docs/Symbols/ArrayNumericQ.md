@@ -17,7 +17,7 @@ RelatedGuides: [Arrays]
 
 - Elements are tested with [NumericQ]() semantics: exact numeric constants such as `Pi` or `Sqrt[2]` count as numeric; use [ArrayNumberQ]() to require inexact numbers.
 - For a [SparseArray]() only the explicitly stored values are tested; the implicit value is not inspected.
-- Packed arrays, [NumericArray]() and [ByteArray]() are numeric by construction; a [QuantityArray]() is numeric-with-units by construction.
+- Packed arrays, [NumericArray]() and [ByteArray]() are numeric by construction; a [QuantityArray]() is tested by its magnitudes.
 - [TabularColumn]() and [Tabular]() decide off their column element types (`"Integer*"`, `"UnsignedInteger*"`, `"Real*"`, `"ComplexReal*"`) without traversing the data; any [Missing]() entry disqualifies the container.
 - A [Dataset]() reads numericity and shape off its stored type signature in one call, without traversing the data.
 - An [EventSeries]() decides off the element type of its `"Values"` column, including the `"ListVector"` type a vector-valued series carries, and inspects the values only where that type settles nothing, as `"NumberExpression"` and `"IntegerExpression"` do not: they cover complex, rational and big-integer values alike. A [DataStructure]() store is untyped, so its elements are inspected.
@@ -84,7 +84,7 @@ ArrayNumericQ[SymmetrizedArray[{{1, 2} -> 3.}, {2, 2}, Antisymmetric[{1, 2}]]]
 
 ### Wrapper containers
 
-A [QuantityArray]() is numeric-with-units by construction:
+A [QuantityArray]() is tested by its magnitudes:
 
 ```wl
 ArrayNumericQ[QuantityArray[{1., 2., 3.}, "Meters"]]

@@ -989,6 +989,20 @@ VerificationTest[
     TestID -> "preservation-numericarray-transpose-conjugate"
 ]
 
+(* Every structured matrix is as opaque to a rule as a SymmetrizedArray. *)
+VerificationTest[
+    Map[
+        ArrayReplaceAll[#, atomT -> 3] &,
+        {
+            SymmetricMatrix[{{atomT, 1}, {1, atomT}}],
+            LowerTriangularMatrix[{{atomT, 0}, {1, atomT}}],
+            DiagonalMatrix[{atomT, 2}, TargetStructure -> "Structured"]
+        }
+    ],
+    {{{3, 1}, {1, 3}}, {{3, 0}, {1, 3}}, {{3, 0}, {0, 2}}},
+    TestID -> "structural-replaceall-reaches-into-a-structured-matrix"
+]
+
 (* SymmetrizedArray substitution opacity: ArrayReplaceAll must actually reach the
    stored rule values, not bounce off the wrapper. *)
 VerificationTest[
@@ -1176,6 +1190,63 @@ VerificationTest[
     ],
     {True, {{1., 3.}, {2., 4.}}},
     TestID -> "Lazy-Piecewise-transpose-stays-lazy"
+]
+
+(* A SparseArray, a QuantityArray and a structured matrix are atoms, and the
+   application of a Function finds nothing inside an atom.  A rebuilt body is
+   therefore the call that makes the array, and the parameter reaches it. *)
+VerificationTest[
+    Map[
+        Function[f,
+            With[{transposed = ArrayTranspose[f, {2, 1}]},
+                {ArrayLazyQ[transposed], transposed[3], ArrayReplaceAll[transposed, atomT -> 3]}
+            ]
+        ],
+        {
+            Function[atomT, SparseArray[{{atomT, 0}, {3 atomT, atomT + 1}}]],
+            Function[atomT, QuantityArray[{{atomT, 0}, {3 atomT, atomT + 1}}, "Seconds"]],
+            Function[atomT, LowerTriangularMatrix[{{atomT, 0}, {3 atomT, atomT + 1}}]]
+        }
+    ],
+    With[{m = {{3, 9}, {0, 4}}},
+        {
+            {True, SparseArray[m], SparseArray[m]},
+            {True, QuantityArray[m, "Seconds"], QuantityArray[m, "Seconds"]},
+            {True, m, m}
+        }
+    ],
+    TestID -> "Lazy-Function-parameter-reaches-into-an-atom"
+]
+
+(* Every way a lazy container is substituted into does the same: all of the
+   parameters, some of them, a free symbol beside them, and the branch of a
+   Piecewise.  The array keeps its head and its unit. *)
+VerificationTest[
+    {
+        ArrayReplaceAll[Function[{atomT, atomU}, SparseArray[{atomT, 0, atomU}]], atomT -> 3][4],
+        ArrayReplaceAll[Function[atomT, SparseArray[{atomT, 0, atomC}]], {atomT -> 3, atomC -> 5}],
+        ArrayReplaceAll[Function[atomT, QuantityArray[{atomT, atomC}, "Meters"]], {atomT -> 3, atomC -> 5}],
+        ArrayReplaceAll[Piecewise[{{SparseArray[{atomT, 0, 1}], atomT > 0}}, SparseArray[{0, 0, 0}]], atomT -> 3],
+        ArrayReplaceAll[Piecewise[{{QuantityArray[{atomT, 1}, "Meters"], atomT > 0}}, QuantityArray[{0, 0}, "Meters"]], atomT -> 3]
+    },
+    {
+        SparseArray[{3, 0, 4}],
+        SparseArray[{3, 0, 5}],
+        QuantityArray[{3, 5}, "Meters"],
+        SparseArray[{3, 0, 1}],
+        QuantityArray[{3, 1}, "Meters"]
+    },
+    TestID -> "Lazy-substitution-reaches-into-an-atom"
+]
+
+(* An explicit atom lifted to the lazy tier takes a parameter it does not
+   mention, and its own formal symbols are left alone. *)
+VerificationTest[
+    With[{lifted = First[ArrayUnify[{SparseArray[{\[FormalT], 0}], Function[atomT, {atomT, 1}]}]["Arrays"]]},
+        {ArrayLazyQ[lifted], lifted[5]}
+    ],
+    {True, SparseArray[{\[FormalT], 0}]},
+    TestID -> "Lazy-lift-of-an-atom-captures-nothing"
 ]
 
 (* A ParametricFunction has no value grid to remap and no body to compose, so

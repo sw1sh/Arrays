@@ -437,8 +437,9 @@ ArrayNumericQ[a_GPUArray] := GPUArrayQ[a]
 
 ArrayNumericQ[a_List] := Developer`PackedArrayQ[a] || ArrayQ[a, _, NumericQ]
 
-(* QuantityArray magnitudes are numeric by construction: numeric-with-units. *)
-ArrayNumericQ[_QuantityArray] := True
+(* A QuantityArray is numeric-with-units where its magnitudes are numeric, and a
+   magnitude may be a symbol. *)
+ArrayNumericQ[a_QuantityArray] := ArrayNumericQ[QuantityMagnitude[a]]
 
 ArrayNumericQ[a_TabularColumn] := numericColumnTypeQ[a["ElementType"]] && a["MissingCount"] == 0
 

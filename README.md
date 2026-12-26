@@ -19,10 +19,27 @@ where a reconstruction path exists.
 
 `ArrayObject` wraps any supported container in a uniform, self-describing handle whose
 summary box shows at a glance what kind of container it is and what shape it has. It is a
-completeness feature and a thin veneer: no other kernel file mentions it, every other
-function keeps operating on raw containers, and a handle is unwrapped to one - by
-`ArrayObject[a]["Data"]`, or at the entry point of every exported function - before any
-of them sees it. A result is never re-wrapped.
+completeness feature and a thin veneer: every other function keeps operating on raw
+containers, and a handle is unwrapped to one - by `ArrayObject[a]["Data"]`, or at the
+entry point of every exported function - before any of them sees it. A result is never
+re-wrapped.
+
+## Index notation
+
+Operations that name the axes of their operands, on any of these containers. A sparse
+result stays sparse, a unit goes through, a lazy operand gives a lazy result and a
+symbolic one an inert contraction:
+
+```wl
+ArrayIndexContract["ij,jk->ik", {a, b}]                (* a matrix product *)
+ArrayIndexTransform["(h w) c -> h w c", a, {"h" -> 2}] (* split an axis *)
+ArrayIndexReduce["mean", "b [s]", a]                   (* the mean over the axis in brackets *)
+ArrayIndexApply[Reverse, "b [s]", a]                   (* a function of every block *)
+```
+
+A descriptor is written in the einsum dialect, with named axes as above, or as Wolfram
+Language patterns, `{{i_, j_}, {j_, k_}} :> {{i, k}}`. `ArrayIndexPlan` solves one ahead
+of time, from the shapes alone.
 
 ## Installation
 

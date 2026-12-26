@@ -30,7 +30,9 @@ RelatedTutorials: [IndexNotation]
 - The steps keep the container they are handed: a [SparseArray]() and a packed array come back as themselves whatever steps the descriptor emits, a batch index included.
 - The contraction step is lowered to [ArrayContract]() over the inactive [TensorProduct]() of its operands, which contracts them against each other without ever building that product; a rank-0 operand is a factor of the same node.
 - With the sum-of-products combiner every step is linear in its operands, so the unit of a [QuantityArray]() is lifted off it, the steps run on the magnitudes, and the product of the units goes back on the result.
-- The result is a [QuantityArray]() in the product unit whatever steps the descriptor emits, an ordinary [Quantity]() where the result is rank 0 and there is no [QuantityArray]() to build, and an unwrapped array where the units cancel and their product is a plain number.
+- The result is a [QuantityArray]() in the product unit whatever steps the descriptor emits, an ordinary [Quantity]() where the result is rank 0 and there is no [QuantityArray]() to build, and an unwrapped array where the units cancel.
+- The units are multiplied as expressions and the magnitudes are left as they stand, which is how [Dot]() multiplies two [QuantityArray]()s: hours against kilometers per second are not converted into one another, and a degree Celsius is not measured from absolute zero.
+- Beside a symbolic operand the units stay on the operands of the inert contraction, and beside a lazy one they go on the value the lazy result gives.
 - A [QuantityArray]() carrying a unit per column has no single unit to lift; one such operand leaves the whole operand set as it stands, and the elements carry their own units.
 - A [NumericArray](), a [TabularColumn](), a [Tabular](), a [Dataset](), an [EventSeries]() and a [ByteArray]() are materialized first, [TensorProduct]() having no evaluation on those heads, and an [ArrayObject]() is unwrapped at the door and the result is the bare container it holds; [ArrayIndexTransform]() keeps the same door.
 - A [List]() in the second argument is the operand list, so a single array operand is given as a one-element list.
@@ -373,6 +375,26 @@ ArrayIndexContract["ij,jk->ik", {q, qinv}]
 ```
 
 <!-- => {{1, 2}, {3, 4}} -->
+
+---
+
+Units of one dimension are multiplied and not converted into one another:
+
+```wl
+ArrayIndexContract["i,i->", {QuantityArray[{1, 2}, "Hours"], QuantityArray[{3, 5}, "Kilometers"/"Seconds"]}]
+```
+
+<!-- => Quantity[13, ("Hours"*"Kilometers")/"Seconds"] -->
+
+---
+
+Beside a lazy operand the unit goes on the value the result gives:
+
+```wl
+ArrayIndexContract["ij,j->i", {QuantityArray[{{1, 2}, {3, 4}}, "Meters"], Function[t, {t, 2 t}]}]
+```
+
+<!-- => Function[t, QuantityArray[{5*t, 11*t}, "Meters"]] -->
 
 ---
 

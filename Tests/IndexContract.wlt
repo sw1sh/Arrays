@@ -1470,6 +1470,94 @@ VerificationTest[
     TestID -> "indexcontract-quantityarray-whose-units-cancel-is-unwrapped"
 ]
 
+(* The units multiply as the kernel multiplies them for two arrays, as
+   expressions, beside the magnitudes as they stand.  An hour and a second are
+   not converted into one another, which takes a factor of 3600 that the
+   magnitudes do not carry. *)
+VerificationTest[
+    With[{hours = QuantityArray[{1, 2}, "Hours"], speeds = QuantityArray[{3, 5}, "Kilometers" / "Seconds"]},
+        {
+            ArrayIndexContract["i,i->i", {hours, speeds}],
+            UnitConvert[ArrayIndexContract["i,i->", {hours, speeds}], "Kilometers"],
+            UnitConvert[ArrayIndexContract["i,j->ij", {hours, speeds}], "Kilometers"]
+        }
+    ],
+    {
+        QuantityArray[{3, 10}, "Hours" "Kilometers" / "Seconds"],
+        Quantity[46800, "Kilometers"],
+        QuantityArray[{{10800, 18000}, {21600, 36000}}, "Kilometers"]
+    },
+    TestID -> "indexcontract-units-of-one-dimension-keep-their-ratio"
+]
+
+(* The sum of the products of the entries, each a Quantity of its own, over
+   every pair from units that share dimensions, compounds and reciprocals. *)
+VerificationTest[
+    Select[
+        Tuples[{"Meters", "Feet", 1 / "Meters", "Hours", "Seconds" / "Feet", "Kilometers" / "Hours", "Grams", "Percent"}, 2],
+        Function[units,
+            With[{a = QuantityArray[{1, 2, 3}, First[units]], b = QuantityArray[{4, 0, 5}, Last[units]]},
+                ! TrueQ[ArrayIndexContract["i,i->", {a, b}] == Total[Normal[a] Normal[b]]] ||
+                    ! AllTrue[MapThread[Equal, {Normal[ArrayIndexContract["i,i->i", {a, b}]], Normal[a] Normal[b]}], TrueQ]
+            ]
+        ]
+    ],
+    {},
+    TestID -> "indexcontract-units-multiply-as-the-entries-do"
+]
+
+(* Two units of three that cancel leave the third. *)
+VerificationTest[
+    ArrayIndexContract["i,i,i->", MapThread[QuantityArray, {{{1, 2}, {3, 1}, {1, 1}}, {"Percent", "Meters", 1 / "Meters"}}]],
+    Quantity[5, "Percent"],
+    TestID -> "indexcontract-two-units-that-cancel-leave-the-third"
+]
+
+(* A temperature in degrees Celsius has a zero of its own, and the arithmetic of
+   a QuantityArray is that of its magnitudes in the unit it carries, a sum that
+   leaves one number included. *)
+VerificationTest[
+    With[{temperatures = QuantityArray[{{10, 20}, {0, 4}}, "DegreesCelsius"]},
+        {
+            ArrayIndexContract["ij->", temperatures] === Total[Total[temperatures]],
+            ArrayIndexContract["ij->i", temperatures],
+            ArrayIndexTransform["1 ->", QuantityArray[{20}, "DegreesCelsius"]]
+        }
+    ],
+    {True, QuantityArray[{30, 4}, "DegreesCelsius"], Quantity[20, "DegreesCelsius"]},
+    TestID -> "indexcontract-an-offset-unit-is-not-converted"
+]
+
+(* Beside a symbolic operand the result is a tree over the operands as they are,
+   the unit on the operand that has it: the tree is an array container, and it
+   materializes once the symbol has a value. *)
+VerificationTest[
+    With[{tree = ArrayIndexContract["i,ij->j", {$quantityV, ArraySymbol["A", {2, 2}]}]},
+        {
+            ArrayDimensions[tree],
+            ArrayTier[tree],
+            ArrayMaterialize[tree /. ArraySymbol["A", {2, 2}] -> $m]
+        }
+    ],
+    {{2}, "Symbolic", QuantityArray[{70, 100}, "Meters"]},
+    TestID -> "indexcontract-quantityarray-beside-a-symbol-materializes"
+]
+
+(* An exact zero is an array of zeros wherever it arises: in the operands of a
+   contraction that falls apart into several, and in the values given to the
+   symbols of a tree. *)
+VerificationTest[
+    With[{m = {{1, 2}, {3, 4}, {5, 6}, {7, 8}}, t = ArraySymbol["T", {4, 2}]},
+        {
+            ArrayIndexContract["a,c,ea,d->ec", {{1, 2}, {0, 0, 0}, m, {1, 1}}],
+            ArrayIndexContract["a,c,ea,d->ec", {{0, 0}, {1, 2, 3}, m, {1, 1}}],
+            ArrayMaterialize[ArrayIndexContract[", a d -> d a", {2, t}] /. t -> ConstantArray[0, {4, 2}]]
+        }
+    ],
+    {ConstantArray[0, {4, 3}], ConstantArray[0, {4, 3}], ConstantArray[0, {2, 4}]},
+    TestID -> "indexcontract-an-exact-zero-keeps-the-shape"
+]
+
 (* A unit per column is not one unit, so there is nothing to lift and the
    elements carry their own units, which the merge here shows exactly. *)
 VerificationTest[
@@ -1765,6 +1853,30 @@ VerificationTest[
     ],
     {True, {{1., 3.}, {2., 4.}}, {{5., 7.}, {6., 8.}}},
     TestID -> "indexcontract-lazy-operand-transposes-lazily"
+]
+
+(* A unit beside a lazy operand goes on the value the result gives, which stays a
+   container of the lazy head. *)
+VerificationTest[
+    With[
+        {
+            lengths = QuantityArray[{{1, 2}, {3, 4}}, "Meters"],
+            times = Function[iT, QuantityArray[{{iT, 2}, {3 iT, iT + 1}}, "Seconds"]]
+        },
+        {
+            ArrayIndexContract["ij,j->i", {lengths, Function[iT, {iT, 2 iT}]}],
+            ArrayReplaceAll[ArrayIndexContract["ij,j->i", {lengths, Piecewise[{{{iZ, 2 iZ}, iZ > 0}}, {0, 0}]}], iZ -> 3],
+            ArrayIndexContract["ij,jk->ik", {lengths, times}][3],
+            ArrayReplaceAll[ArrayIndexContract["ij,ij->", {lengths, times}], iT -> 3]
+        }
+    ],
+    {
+        Function[iT, QuantityArray[{5 iT, 11 iT}, "Meters"]],
+        QuantityArray[{15, 33}, "Meters"],
+        QuantityArray[{{21, 10}, {45, 22}}, "Meters" "Seconds"],
+        Quantity[50, "Meters" "Seconds"]
+    },
+    TestID -> "indexcontract-units-beside-a-lazy-operand"
 ]
 
 (* The phase acceptance, over every shape of plan: each descriptor is run with

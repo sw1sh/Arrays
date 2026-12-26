@@ -749,6 +749,103 @@ VerificationTest[
     TestID -> "contract-a-summed-hyperedge-builds-no-product"
 ]
 
+(* A unit multiplies out of the sum, so quantities take the same route as their
+   magnitudes: a QuantityArray comes back, in the product of the units, and the
+   outer product is not built for them either. *)
+VerificationTest[
+    With[{lengths = QuantityArray[{1, 2, 3}, "Meters"], times = QuantityArray[{{1, 2}, {3, 4}, {5, 6}}, "Seconds"]},
+        {
+            ArrayContract[Inactive[TensorProduct][lengths, times, {{1, 0, 2}, {0, 1, 1}, {3, 0, 0}}], {{1, 2, 4}}],
+            ArrayContract[Inactive[TensorProduct][lengths, {1, 1, 1}, {2, 0, 1}], {{1, 2, 3}}],
+            ArrayContract[Inactive[TensorProduct][SymbolicDeltaProductArray[{3, 3, 3}, {{1, 2, 3}}], lengths, {4, 5, 6}], {{1, 4}, {2, 5}}],
+            ArrayContract[Inactive[TensorProduct][QuantityArray[{{1, 2}, {3, 4}}, {"Meters", "Seconds"}], QuantityArray[{1, 1}, "Meters"], {1, 2}], {{1, 3, 4}}]
+        }
+    ],
+    {
+        QuantityArray[{{46, 6, 8}, {56, 8, 12}}, "Meters" "Seconds"],
+        Quantity[5, "Meters"],
+        QuantityArray[{4, 10, 18}, "Meters"],
+        {Quantity[7, "Meters"^2], Quantity[10, "Meters" "Seconds"]}
+    },
+    TestID -> "contract-a-summed-hyperedge-carries-units"
+]
+
+VerificationTest[
+    Module[{u, v, w},
+        BlockRandom[{u, v, w} = RandomReal[1, {3, 10^4}], RandomSeeding -> 5];
+        MemoryConstrained[
+            Abs[QuantityMagnitude[ArrayContract[Inactive[TensorProduct][QuantityArray[u, "Meters"], v, w], {{1, 2, 3}}]] - Total[u v w]] < 10^-8,
+            5 10^7
+        ]
+    ],
+    True,
+    TestID -> "contract-a-summed-hyperedge-of-quantities-builds-no-product"
+]
+
+(* Units multiply out of every contraction that is computed.  TensorContract has
+   rules of its own for a QuantityArray, and a trace within one operand beside
+   another that carries a unit is beyond them. *)
+VerificationTest[
+    With[{lengths = QuantityArray[{{1, 2}, {3, 4}}, "Meters"], times = QuantityArray[{{{1, 0}, {2, 1}}, {{0, 1}, {1, 1}}}, "Seconds"]},
+        {
+            ArrayContract[Inactive[TensorProduct][lengths, times], {{3, 5}}],
+            ArrayContract[Inactive[TensorProduct][lengths, {1, 2}], {}],
+            ArrayContract[lengths, {{1, 2}}],
+            ArrayContract[QuantityArray[{{10, 20}, {0, 4}}, "DegreesCelsius"], {{1, 2}}]
+        }
+    ],
+    {
+        QuantityArray[{{{2, 3}, {4, 6}}, {{6, 9}, {8, 12}}}, "Meters" "Seconds"],
+        QuantityArray[{{{1, 2}, {2, 4}}, {{3, 6}, {4, 8}}}, "Meters"],
+        Quantity[5, "Meters"],
+        Quantity[14, "DegreesCelsius"]
+    },
+    TestID -> "contract-units-multiply-out-of-every-contraction"
+]
+
+(* An array with a structure of its own is contracted over a shared index as its
+   elements, and so is a NumericArray: the outer product here has 80^4 entries. *)
+VerificationTest[
+    Module[{r, v, w, n = 80},
+        BlockRandom[r = RandomReal[1, {n, n}]; {v, w} = RandomReal[1, {2, n}], RandomSeeding -> 3];
+        MemoryConstrained[
+            Map[
+                Function[a,
+                    {
+                        Max[Abs[Normal[ArrayContract[Inactive[TensorProduct][a, v, w], {{1, 3, 4}}]] - (v w) . Normal[a]]] < 10^-9,
+                        Max[Abs[Normal[ArrayContract[Inactive[TensorProduct][SymbolicDeltaProductArray[{n, n, n}, {{1, 2, 3}}], a, v], {{1, 4}, {2, 6}}]] - v Normal[a]]] < 10^-9
+                    }
+                ],
+                {
+                    SymmetricMatrix[r + Transpose[r]],
+                    LowerTriangularMatrix[LowerTriangularize[r]],
+                    DiagonalMatrix[v, TargetStructure -> "Structured"],
+                    PermutationMatrix[Cycles[{{1, 5, 3}}], n],
+                    NumericArray[r, "Real64"]
+                }
+            ],
+            2 10^7
+        ]
+    ],
+    ConstantArray[True, {5, 2}],
+    TestID -> "contract-a-structured-matrix-over-a-shared-index"
+]
+
+(* A component of the contraction that is exactly zero is an array of zeros:
+   beside a component of rank 0 TensorProduct gives a bare 0 for it, and the
+   scalars are taken out first, under a transposition of the free levels too. *)
+VerificationTest[
+    With[{m = {{1, 2}, {3, 4}, {5, 6}, {7, 8}}},
+        {
+            ArrayContract[Inactive[TensorProduct][{1, 2}, {0, 0, 0}, m, {1, 1}], {{1, 4}, {5}}],
+            ArrayContract[Inactive[TensorProduct][{1, 2}, {1, 2, 3}, m, {1, -1}], {{1, 4}, {5}}],
+            Normal[ArrayContract[Inactive[TensorProduct] @@ Map[SparseArray, {{0, 0}, {1, 2, 3}, m, {1, 1}}], {{1, 4}, {5}}]]
+        }
+    ],
+    ConstantArray[0, {3, 3, 4}],
+    TestID -> "contract-a-zero-component-keeps-the-shape"
+]
+
 (* A scalar factor may be any expression: Dimensions counts the arguments of
    Sqrt[2] and of x + y, and neither is a vector of two entries. *)
 VerificationTest[

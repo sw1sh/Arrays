@@ -230,6 +230,16 @@ ArrayIndexReduce["var", "[a]", QuantityArray[{1, 3}, "Meters"]]
 
 ---
 
+The mean of temperatures is a temperature on the same scale:
+
+```wl
+ArrayIndexReduce["mean", "[t]", QuantityArray[{10, 20}, "DegreesCelsius"]]
+```
+
+<!-- => Quantity[15, "DegreesCelsius"] -->
+
+---
+
 A function is given the quantities:
 
 ```wl

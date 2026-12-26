@@ -24,7 +24,7 @@ RelatedGuides: [Arrays]
 - The operands of a node are contracted against each other and the tensor product is never built, which is what keeps the containers: an all-[SparseArray]() set gives a [SparseArray](), packed operands give a packed array, exact operands stay exact, and a [QuantityArray]() set gives a [QuantityArray]() carrying the product of the units.
 - A contraction over a [SparseArray]() whose background is not zero, and one over two structured atoms such as [SymmetrizedArray](), is dense, that being what contracting the operands pairwise gives. A single structured operand keeps its structure, [TensorContract]() preserving [SymmetrizedArray]() structure natively.
 - A node of ONE operand has no product to keep that operand out of, so it is contracted bare and gives what contracting the container itself gives.
-- A [SymbolicDeltaProductArray](), a [SymbolicIdentityArray]() and a [SymbolicOnesArray](), bare or in a node whose other operands are [List]()s, [SparseArray]()s and scalars, are contracted by identifying the indices they tie together and are never expanded. Deltas alone give a delta, values that land on a diagonal of the output give a [SparseArray](), and otherwise the result is the contraction of the remaining operands.
+- A [SymbolicDeltaProductArray](), a [SymbolicIdentityArray]() and a [SymbolicOnesArray](), bare or in a node whose other operands are explicit arrays and scalars, are contracted by identifying the indices they tie together and are never expanded. Deltas alone give a delta, values that land on a diagonal of the output give a [SparseArray](), and otherwise the result is the contraction of the remaining operands.
 - An index a delta ties across two operands while keeping a leg of its own is a batch index of the pair, which is multiplied block by block rather than through the tensor product of the two, at the cost of the result. A delta whose groups tie levels of different dimensions contracts through its dense form.
 - A delta may be given inactive, as <code>[Inactive]()[[SymbolicDeltaProductArray]()][...]</code> and its identity and ones counterparts, and is then the delta it activates to. The evaluator unpacks a packed array beside an active delta and not beside an inactive one, so a node written with inactive deltas reaches the contraction with its operands packed.
 - The container of a delta contraction is the one the kernel's arithmetic gives: an all-[SparseArray]() set gives a [SparseArray](), and a set mixing sparse and dense operands gives a [SparseArray]() where nothing is summed between them, as [Times]() does, and a dense array where something is, as [Dot]() does. A [QuantityArray]() with a unit per column contracts as the array of its elements, each carrying its own unit.
@@ -34,7 +34,8 @@ RelatedGuides: [Arrays]
 - A bare scalar among explicit operands is a factor of the contraction and is multiplied in after it, which keeps a packed result packed; among symbolic operands it stays in the node.
 - An operand set carrying exactly one lazy container and no symbolic one is contracted against the value grid, the branch values or the body of that operand and stays lazy where its head supplies a lazy-preserving rebuild.
 - An operand set carrying several lazy containers, and a contraction that leaves no array at all, have no lazy form between them: every lazy operand is expanded per scalar and the contraction is explicit, giving an array, or for a full contraction a scalar, of expressions that substitute to the contracted values.
-- [TensorContract]() does not evaluate on the heads that are not [ArrayQ](), so a [NumericArray](), a [ByteArray](), a [Dataset](), a [Tabular]() and an [ArrayObject]() handle contract their materialized data, alone or as an operand of a node. A [QuantityArray]() is [ArrayQ]() and contracts natively, keeping its unit.
+- [TensorContract]() does not evaluate on the heads that are not [ArrayQ](), so a [NumericArray](), a [ByteArray](), a [Dataset](), a [Tabular]() and an [ArrayObject]() handle contract their materialized data, alone or as an operand of a node.
+- A [QuantityArray]() is contracted by its magnitudes, and its unit multiplies out of the contraction. The units of several operands are multiplied as expressions and not converted, as [Dot]() multiplies them.
 - An empty contraction <code>{}</code> gives *a* itself, via [SimplifyArray](); over a node of several operands it is their outer product.
 - If any dimension of *a*, or of any operand of a node, is 0, the result is the empty array `{}`.
 
@@ -230,7 +231,7 @@ ArrayContract[Inactive[TensorProduct][{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}, Symbol
 
 ### Wrapper containers
 
-A [QuantityArray]() contracts natively, so the trace of a matrix of lengths is a length:
+A [QuantityArray]() keeps its unit, so the trace of a matrix of lengths is a length:
 
 ```wl
 ArrayContract[QuantityArray[{{1., 2.}, {3., 4.}}, "Meters"], {{1, 2}}]

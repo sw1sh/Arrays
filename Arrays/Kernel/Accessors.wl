@@ -206,6 +206,11 @@ ArrayMaterialize[a_ ? ArraySymbolicQ] := a
    traversal of a packed array or a SparseArray hands back an ordinary nested
    list - so the leaf clause returns the leaf itself, untouched.
 
+   An ACTIVE node is a node as well, and the product under it has the same
+   scalars to take out: an index plan leaves a product under a Transpose, and
+   TensorContract leaves one under a TensorTranspose where the free slots of a
+   contraction are not in the order of its components.
+
    Arguments are scaled before the node above them, so a nested product is
    already repaired when the product containing it is examined.  A node that
    mixes no ranks is left exactly as it stands: an all-scalar product IS a
@@ -214,9 +219,11 @@ ArrayMaterialize[a_ ? ArraySymbolicQ] := a
    it does fire, activating the remaining product is the very work the outer
    pass would have done. *)
 
+deferredScaleNodeQ[_List | _SparseArray] := False
+
 deferredScaleNodeQ[Inactive[h_][___]] := MatchQ[h, $inactiveNodeHeads]
 
-deferredScaleNodeQ[_] := False
+deferredScaleNodeQ[node_] := structuralNodeQ[node] || MatchQ[node, HoldPattern[TensorTranspose[_, _]]]
 
 deferredScaleOut[node_ ? deferredScaleNodeQ] :=
     With[{scaled = Head[node] @@ Map[deferredScaleOut, List @@ node]},

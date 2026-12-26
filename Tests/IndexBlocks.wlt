@@ -285,6 +285,23 @@ VerificationTest[
     TestID -> "indexblocks-reductions-carry-their-units"
 ]
 
+(* The mean of 10 and 20 degrees Celsius is 15 degrees Celsius, whether it is
+   the whole result or a row of it. *)
+VerificationTest[
+    With[{row = QuantityArray[{10, 20}, "DegreesCelsius"], rows = QuantityArray[{{10, 20}, {0, 4}}, "DegreesCelsius"]},
+        Map[{ArrayIndexReduce[#, "[s]", row], ArrayIndexReduce[#, "b [s]", rows]} &, {"mean", "max", "min", "std", "var", Mean}]
+    ],
+    {
+        {Quantity[15, "DegreesCelsius"], QuantityArray[{15, 2}, "DegreesCelsius"]},
+        {Quantity[20, "DegreesCelsius"], QuantityArray[{20, 4}, "DegreesCelsius"]},
+        {Quantity[10, "DegreesCelsius"], QuantityArray[{10, 0}, "DegreesCelsius"]},
+        {Quantity[5, "DegreesCelsius"], QuantityArray[{5, 2}, "DegreesCelsius"]},
+        {Quantity[25, "DegreesCelsius"^2], QuantityArray[{25, 4}, "DegreesCelsius"^2]},
+        {Quantity[15, "DegreesCelsius"], QuantityArray[{15, 2}, "DegreesCelsius"]}
+    },
+    TestID -> "indexblocks-an-offset-unit-is-reduced-in-its-own-scale"
+]
+
 EndTestSection[]
 
 

@@ -10,10 +10,12 @@ PackageExport[ArrayReplaceAll]
 PackageExport[ArrayConjugate]
 
 PackageScope[deltaOperandQ]
+PackageScope[unitsOff]
+PackageScope[unitsOn]
 
 ArrayTranspose::usage = "ArrayTranspose[a, perm] transposes an array container by the given permutation, composing permutations of nested Transpose forms, and keeping symbolic containers in unevaluated form; a lazy container stays lazy where its head supplies a lazy-preserving rebuild (the value grid of an InterpolatingFunction, the branch values of a Piecewise, the body of a Function) and materializes through ArrayMaterialize where it does not, as for a ParametricFunction."
 
-ArrayContract::usage = "ArrayContract[a, pairs] contracts the given index pairs of an array container, keeping symbolic containers in inactive TensorContract form; a lazy container contracts through its head's lazy-preserving rebuild and stays lazy, unless the contraction leaves no array at all. The pairs are slot groups: a group of two slots is an ordinary contraction, a group of one slot sums that slot, and a group of three or more is a generalized trace over the slots it names; every slot names a level the operands have and names it once, and a specification that does not is left as an inactive TensorContract node without the tensor product being built. A List argument is ONE array, whose own levels the pairs number, so ArrayContract[{{1, 2}, {3, 4}}, {{1, 2}}] is a trace, matching its SparseArray form; the equivalence holds for a List whose elements are not themselves array containers.\nArrayContract[Inactive[TensorProduct][a1, a2, ...], pairs] contracts an operand SET, the pairs numbering the levels of the operands concatenated. The operands are contracted against each other and the tensor product is never built, which is what keeps the containers: an all-SparseArray set gives a SparseArray, packed operands give a packed array, exact operands stay exact, and a QuantityArray set gives a QuantityArray carrying the product of the units. A contraction over a SparseArray with a non-zero background, and one over two structured atoms such as SymmetrizedArray, is dense, that being what contracting the operands pairwise gives; a node of ONE operand has no product to keep that operand out of and contracts it bare, so a single structured operand keeps its structure. A SymbolicDeltaProductArray, a SymbolicIdentityArray and a SymbolicOnesArray, bare or in a node whose other operands are Lists, SparseArrays and scalars, are contracted by identifying the indices they tie together and are never expanded: deltas alone give a delta, values that land on a diagonal of the output give a SparseArray, and otherwise the result is the contraction of the remaining operands, an index a delta ties across two of them while keeping a leg of its own being multiplied block by block rather than through their tensor product; a delta whose groups tie levels of different dimensions contracts through its dense form. A delta given inactive, as Inactive[SymbolicDeltaProductArray][...], is the delta it activates to, and leaves the packed arrays beside it packed where the evaluator unpacks them beside an active one. The container of a delta contraction is the one the kernel's arithmetic gives: a set mixing sparse and dense operands gives a SparseArray where nothing is summed between them and a dense array where something is, and a QuantityArray with a unit per column contracts as the array of its elements. A delta beside a lazy operand is kept for the lazy rebuild rather than expanded, and beside a symbolic one stays in the inert node. The result is a container of the tier ArrayUnify joins the operands to: explicit operands contract through the tensor product, a bare scalar among them being multiplied in after the contraction, which keeps a packed result packed, an operand set carrying a symbolic container gives a symbolic node, written with Inactive[TensorContract] where it holds a delta or a group that is not a pair, since the active TensorContract contracts by its own rule once the symbols have values and ArrayMaterialize is what contracts such a node, and one carrying exactly one lazy container and no symbolic one is contracted against the value grid, branch values or body of that operand and stays lazy where its head supplies a lazy-preserving rebuild. An operand set carrying SEVERAL lazy containers, and a contraction that leaves no array at all, have no lazy form between them: every lazy operand is expanded per scalar and the contraction is explicit, giving an array - or, for a full contraction, a scalar - of expressions that substitute to the contracted values. A NumericArray, a ByteArray, a Dataset, a Tabular and an ArrayObject handle among the operands are materialized first, TensorContract having no evaluation on those heads. A list that holds an array container and is not a list of plain Lists is an operand set given in place of a node, and is declined with a message naming the tensor-product spelling, since a List already means one array; a declined call is not an array container, so it has no tier and no dimensions, no accessor answers for it, and Normal of it is the call itself, its operands unconverted."
+ArrayContract::usage = "ArrayContract[a, pairs] contracts the given index pairs of an array container, keeping symbolic containers in inactive TensorContract form; a lazy container contracts through its head's lazy-preserving rebuild and stays lazy, unless the contraction leaves no array at all. The pairs are slot groups: a group of two slots is an ordinary contraction, a group of one slot sums that slot, and a group of three or more is a generalized trace over the slots it names; every slot names a level the operands have and names it once, and a specification that does not is left as an inactive TensorContract node without the tensor product being built. A List argument is ONE array, whose own levels the pairs number, so ArrayContract[{{1, 2}, {3, 4}}, {{1, 2}}] is a trace, matching its SparseArray form; the equivalence holds for a List whose elements are not themselves array containers.\nArrayContract[Inactive[TensorProduct][a1, a2, ...], pairs] contracts an operand SET, the pairs numbering the levels of the operands concatenated. The operands are contracted against each other and the tensor product is never built, which is what keeps the containers: an all-SparseArray set gives a SparseArray, packed operands give a packed array, exact operands stay exact, and a QuantityArray set gives a QuantityArray carrying the product of the units. A contraction over a SparseArray with a non-zero background, and one over two structured atoms such as SymmetrizedArray, is dense, that being what contracting the operands pairwise gives; a node of ONE operand has no product to keep that operand out of and contracts it bare, so a single structured operand keeps its structure. A SymbolicDeltaProductArray, a SymbolicIdentityArray and a SymbolicOnesArray, bare or in a node whose other operands are explicit arrays and scalars, are contracted by identifying the indices they tie together and are never expanded: deltas alone give a delta, values that land on a diagonal of the output give a SparseArray, and otherwise the result is the contraction of the remaining operands, an index a delta ties across two of them while keeping a leg of its own being multiplied block by block rather than through their tensor product; a delta whose groups tie levels of different dimensions contracts through its dense form. A delta given inactive, as Inactive[SymbolicDeltaProductArray][...], is the delta it activates to, and leaves the packed arrays beside it packed where the evaluator unpacks them beside an active one. The container of a delta contraction is the one the kernel's arithmetic gives: a set mixing sparse and dense operands gives a SparseArray where nothing is summed between them and a dense array where something is, and a QuantityArray with a unit per column contracts as the array of its elements. A delta beside a lazy operand is kept for the lazy rebuild rather than expanded, and beside a symbolic one stays in the inert node. The result is a container of the tier ArrayUnify joins the operands to: explicit operands contract through the tensor product, a bare scalar among them being multiplied in after the contraction, which keeps a packed result packed, an operand set carrying a symbolic container gives a symbolic node, written with Inactive[TensorContract] where it holds a delta or a group that is not a pair, since the active TensorContract contracts by its own rule once the symbols have values and ArrayMaterialize is what contracts such a node, and one carrying exactly one lazy container and no symbolic one is contracted against the value grid, branch values or body of that operand and stays lazy where its head supplies a lazy-preserving rebuild. An operand set carrying SEVERAL lazy containers, and a contraction that leaves no array at all, have no lazy form between them: every lazy operand is expanded per scalar and the contraction is explicit, giving an array - or, for a full contraction, a scalar - of expressions that substitute to the contracted values. A NumericArray, a ByteArray, a Dataset, a Tabular and an ArrayObject handle among the operands are materialized first, TensorContract having no evaluation on those heads. A list that holds an array container and is not a list of plain Lists is an operand set given in place of a node, and is declined with a message naming the tensor-product spelling, since a List already means one array; a declined call is not an array container, so it has no tier and no dimensions, no accessor answers for it, and Normal of it is the call itself, its operands unconverted."
 
 ArrayPart::usage = "ArrayPart[a, {i1, i2, ...}] gives the part of an array container at the given indices, slicing symbolic containers structurally and expanding a lazy container per scalar first, since Part on an inert lazy form reaches the expression tree rather than the array; a deferred structural tree, whose leaves are all explicit, is activated first for the same reason, and a structural tree that carries a symbolic container is left unevaluated rather than sliced wrongly; All entries keep the corresponding level."
 
@@ -269,8 +271,6 @@ activeDelta[Inactive[h_][args___]] := h[args]
 
 deltaPartnerQ[a : (_List | _SparseArray | _SymmetrizedArray)] := ArrayQ[a]
 
-deltaPartnerQ[a_QuantityArray] := ListQ[a["UnitBlock"]]
-
 deltaPartnerQ[a_] := ! ArrayContainerQ[a] && ArrayRank[a] === 0
 
 (* A SparseArray whose background is not zero is not sparse in anything the
@@ -281,18 +281,24 @@ deltaPartnerQ[a_] := ! ArrayContainerQ[a] && ArrayRank[a] === 0
    among them, and packing it again costs a small part of what the steps below
    lose on an unpacked operand.  A SymmetrizedArray goes in as the SparseArray of
    its elements, since the steps below read stored entries and its symmetry has
-   no counterpart in a contraction against other operands.  A QuantityArray with
-   a unit per column goes in as the array of its elements, each carrying its own
-   unit: the dense route below would add a delta's zero products of one unit to
-   the values of another.  One with a single unit takes the dense route, which
-   carries the unit through. *)
+   no counterpart in a contraction against other operands.  Any other array with
+   a structure of its own, a SymmetricMatrix or a PermutationMatrix, goes in as
+   its elements too, sparse where at least half of them are zeros.  A
+   QuantityArray is not a partner: a set that is contracted has had its units
+   lifted before it reaches here. *)
 deltaPartnerArray[a_SparseArray] /; ! TrueQ[PossibleZeroQ[a["Background"]]] := Developer`ToPackedArray[Normal[a]]
+
+deltaPartnerArray[a_SparseArray] := a
 
 deltaPartnerArray[a_List] := Developer`ToPackedArray[a]
 
 deltaPartnerArray[a_SymmetrizedArray] := SparseArray[a]
 
-deltaPartnerArray[a_QuantityArray] /; ListQ[a["UnitBlock"]] := Normal[a]
+deltaPartnerArray[a_QuantityArray] := a
+
+deltaPartnerArray[a_ ? ArrayQ] := With[{elements = SparseArray[a]},
+    If[2 Length[elements["NonzeroValues"]] <= Times @@ Dimensions[a], elements, Developer`ToPackedArray[Normal[a]]]
+]
 
 deltaPartnerArray[a_] := a
 
@@ -454,6 +460,57 @@ deltaEmbed[values_, slotOf_List, dims_List] := With[{s = SparseArray[values]},
     If[ s["NonzeroPositions"] === {},
         SparseArray[{}, dims],
         SparseArray[s["NonzeroPositions"][[All, slotOf]] -> s["NonzeroValues"], dims]
+    ]
+]
+
+(* === units ===
+
+   A contraction sums products of entries, so a unit multiplies out of it: the
+   operands are contracted as their magnitudes, the packed data a QuantityArray
+   stores, and the product of the units goes back on the result.
+
+   The units multiply as expressions beside the magnitudes as they stand, which
+   is the product the kernel forms for two QuantityArrays.  A product of
+   QUANTITIES converts a unit into another it meets - an hour times a kilometer
+   per second is 3600 kilometers - and measures a degree Celsius from absolute
+   zero, and the magnitudes have been through neither.  Units that cancel leave
+   no unit.  A mixed unit, feet and inches, counts its magnitudes in the first of
+   its units, so that is the one that multiplies.  There is no rank-0
+   QuantityArray: a number takes its unit as the entry of an array of one, and an
+   expression, whose value may carry a unit of its own once it has one, inside a
+   Quantity.
+
+   A QuantityArray may carry a unit PER COLUMN, and then there is no single unit
+   to lift: one such operand disables the lift for the whole set, and every
+   QuantityArray goes in as the array of its elements, each carrying its own
+   unit.  The elements and not the wrapper, because a contraction sums: a product
+   of different units summed with a zero of another is no quantity, and the array
+   of elements is what the contraction can take without adding across units it
+   never pairs. *)
+
+operandUnit[a_QuantityArray] := a["UnitBlock"]
+
+operandUnit[_] := None
+
+unitsOff[operands_List] := With[{units = Map[operandUnit, operands]},
+    If[ MemberQ[units, _List],
+        {Replace[operands, q_QuantityArray :> Normal[q], {1}], {}},
+        {MapThread[If[#2 === None, #1, QuantityMagnitude[#1]] &, {operands, units}], DeleteCases[units, None]}
+    ]
+]
+
+unitProduct[{unit_}, 1] := unit
+
+unitProduct[units_List, degree_] := (Times @@ Replace[units, MixedUnit[{first_, ___}] :> first, {1}]) ^ degree
+
+unitsOn[result_, {}, _ : 1] := result
+
+unitsOn[result_, units_List, degree_ : 1] := With[{unit = unitProduct[units, degree]},
+    Which[
+        unit === 1, result,
+        NumericQ[result], First[QuantityArray[{result}, unit]],
+        ArrayDimensions[result] === {}, Quantity[result, unit],
+        True, QuantityArray[result, unit]
     ]
 ]
 
@@ -772,6 +829,24 @@ batchBroadcast[x_, y_, na_, nf_] := Total[
     {3}
 ]
 
+(* Units are lifted off a set that is computed: every operand has its entries,
+   every slot names a level once, and the levels of a group agree.  TensorContract
+   has rules of its own for a QuantityArray, and they do not reach every set - a
+   trace within one operand beside another that carries a unit comes back an
+   expression in a removed symbol.  A lazy operand is contracted by its rebuild,
+   which comes back here with its values in its place, and a set that stays inert
+   keeps its units on its operands.  One operand with a unit per column has
+   nothing to be paired with and keeps its wrapper. *)
+
+contractComputesQ[arrays_, c_] := operandTierJoin[arrays] === "Explicit" && contractSlotsQ[arrays, c] &&
+    With[{dims = Catenate[Map[ArrayDimensions, arrays]]},
+        VectorQ[dims, IntegerQ] && AllTrue[c, SameQ @@ dims[[#]] &]
+    ]
+
+contractJoin[arrays_, c_] := With[{lifted = unitsOff[arrays]},
+    unitsOn[contractJoin[First[lifted], c], Last[lifted]]
+] /; MemberQ[arrays, _QuantityArray] && (Length[arrays] > 1 || ! ListQ[operandUnit[First[arrays]]]) && contractComputesQ[arrays, c]
+
 contractJoin[arrays_, c_] := With[{r = batchPairContract[arrays, c]}, r /; r =!= None]
 
 contractJoin[arrays_, c_] := With[{r = deltaContract[arrays, c]}, r /; ! MissingQ[r]]
@@ -822,12 +897,14 @@ contractJoin[arrays_, c_] := {} /; AnyTrue[arrays, ZeroArrayQ]
    both, one pass before any tier clause runs.
 
    A DELTA is materialized here only in a set that has no lazy or symbolic
-   operand, where the delta route has already declined it.  Beside a lazy
-   operand it is kept, because the rebuild below hands the delta route the
+   operand and no other operand left to materialize, where the delta route has
+   already declined it.  Beside a NumericArray it is kept while that operand is
+   materialized, which is what the delta route declined the set for.  Beside a
+   lazy operand it is kept, because the rebuild below hands the delta route the
    explicit set it was waiting for, the lazy operand's value grid in its place;
    beside a symbolic one it is kept because the whole set stays inert in its
-   node.  Expanding it either way would build the dense array the delta route
-   exists to avoid. *)
+   node.  Expanding it in any of these would build the dense array the delta
+   route exists to avoid. *)
 
 nativelyContractibleQ[a_] := ArrayQ[a] || (! ArrayExplicitQ[a] && ! deferredTreeQ[a])
 
@@ -840,8 +917,10 @@ deltaKeepingQ[arrays_List] := AnyTrue[arrays, deltaOperandQ] && AnyTrue[arrays, 
    a set with nothing symbolic to hold it, say - would otherwise send the call
    round this clause for ever, and it goes on to the clauses below instead. *)
 
-nativeOperands[arrays_List] := With[{keep = deltaKeepingQ[arrays]},
-    Replace[arrays, a_ /; ! nativeOperandQ[a, keep] :> ArrayMaterialize[a], {1}]
+nativeOperands[arrays_List, keep_] := Replace[arrays, a_ /; ! nativeOperandQ[a, keep] :> ArrayMaterialize[a], {1}]
+
+nativeOperands[arrays_List] := With[{native = nativeOperands[arrays, True]},
+    If[native =!= arrays || deltaKeepingQ[arrays], native, nativeOperands[arrays, False]]
 ]
 
 contractJoin[arrays_, c_] := With[{native = nativeOperands[arrays]},
@@ -961,8 +1040,8 @@ contractJoin[arrays_, c_] := deferredActivate[TensorContract[First[arrays], c]] 
    elements for a pair of 40x40 operands - to arrive back at the same inert
    contraction.  The slots are therefore read off the SPECIFICATION and not off
    what TensorContract returned, because a standing node also means a hyperedge
-   over operands the delta route declines, a QuantityArray among them, which has
-   no pairwise reduction and for which activating the product IS the contraction.
+   over operands the delta route declines, which has no pairwise reduction and for
+   which activating the product IS the contraction.
 
    What makes a specification actionable is what TensorContract's own lvrank and
    lvreps messages report: every slot names a level the operands have, and names
@@ -1004,6 +1083,8 @@ contractJoin[arrays_, c_] := TensorContract[Inactive[TensorProduct] @@ arrays, c
 contractJoin[arrays_, c_] := deferredActivate[TensorContract[Inactive[TensorProduct] @@ arrays, c]]
 
 ArrayContract[Inactive[TensorProduct][arrays__], c_] := contractJoin[{arrays}, c]
+
+ArrayContract[a_QuantityArray, c_] := contractJoin[{a}, c] /; contractComputesQ[{a}, c]
 
 (* A single lazy container is the one-operand case of the same rule: its tier
    join is its own tier, and TensorContract on an inert lazy form reaches the

@@ -62,7 +62,7 @@ indexOnesExpression[n_Integer] := Hold[ConstantArray[1, n]]
 
    A group of one slot sums that slot, a group of two is an ordinary
    contraction, and a group of three or more is the generalized trace a
-   hyperedge lowers to.  TensorContract takes all three, so a hyperedge needs no
+   hyperedge lowers to.  ArrayContract takes all three, so a hyperedge needs no
    pairwise decomposition and the plan carries groups rather than pairs.  An
    empty group list needs no spelling of its own: the operands share no
    contracted axis, and a contraction with nothing to sum is their outer
@@ -295,42 +295,15 @@ indexNativeOperand[a_, _] := If[! ArrayExplicitQ[a] || ArrayQ[a], a, ArrayMateri
    wrapper stores and cheaper to compute with than the Quantity elements the
    dropped wrapper produced, and the product of the units goes back on the
    result.  The plan expression is unchanged and still what runs; what it runs
-   on is the magnitudes.
+   on is the magnitudes.  unitsOff and unitsOn (Structural.wl) are the lift, which
+   a contraction over a shared index makes as well.
 
-   The product is formed by multiplying unit QUANTITIES rather than by rewriting
-   unit expressions, so the kernel decides what Meters times Meters is, and a
-   product of units that cancels is a plain number that scales the result and
-   leaves it unwrapped.  A rank-0 result takes the same scaling and becomes an
-   ordinary Quantity, there being no rank-0 QuantityArray.
-
-   A QuantityArray may also carry a unit PER COLUMN, and then there is no single
-   unit to lift: one such operand disables the lift for the whole set, every
-   QuantityArray goes to the steps as the array of its elements, and the
-   elements carry their own units.  The elements and not the wrapper, because a
-   contraction sums: a product of different units summed with a zero of another
-   is no quantity, and the array of elements is what the contraction can take
-   without adding across units it never pairs. *)
-
-indexOperandUnit[a_QuantityArray] := a["UnitBlock"]
-
-indexOperandUnit[_] := None
-
-indexUnitsOff[operands_List] := With[{units = Map[indexOperandUnit, operands]},
-    If[ MemberQ[units, _List],
-        {Replace[operands, q_QuantityArray :> Normal[q], {1}], {}},
-        {MapThread[If[#2 === None, #1, QuantityMagnitude[#1]] &, {operands, units}], DeleteCases[units, None]}
-    ]
-]
-
-indexUnitsOn[result_, {}, _ : 1] := result
-
-indexUnitsOn[result_, units_List, degree_ : 1] := With[{scale = (Times @@ Map[Quantity[1, #] &, units]) ^ degree},
-    If[ MatchQ[scale, _Quantity] && ArrayDimensions[result] =!= {},
-        QuantityArray[result, QuantityUnit[scale]],
-        scale * result
-    ]
-]
-
+   A result that is not computed is the exception: a tree, whether it was asked
+   for or a symbolic operand made it one, and a lazy container.  Its values come
+   later and from ArrayContract, which carries a unit through itself, so the
+   steps take the operands as they are.  A unit on the outside of such a result
+   would leave a product of a unit and a tree or a Function, which is no array
+   container and which nothing materializes. *)
 
 (* The arity and dimension refusals name ArrayIndexPlan rather than the
    executing symbol, because the mismatch is between the operands and the
@@ -371,19 +344,17 @@ indexNativeOperands[plan_Association, arrays_List, inactive_ : False] := Module[
     operands
 ]
 
-indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{operands = indexNativeOperands[plan, arrays, inactive], units},
-    (* An inactive result is the tree over the operands as they are: the units
-       are lifted for a computation, and the tree computes nothing until it is
-       materialized, by ArrayContract, which carries a unit through itself. *)
+indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{operands = indexNativeOperands[plan, arrays, inactive], magnitudes, units},
     If[ TrueQ[inactive], Return[indexPlanExpression[plan, True] @@ operands, Module]];
-    {operands, units} = indexUnitsOff[operands];
+    {magnitudes, units} = unitsOff[operands];
+    If[ units =!= {} && AnyTrue[operands, ArraySymbolicQ[#] || ArrayLazyQ[#] &], {magnitudes, units} = {operands, {}}];
     (* The operands are handed to the plan's own Function, which is the value
        the "Expression" property renders and this is the application it names.  A
        Function does not rescan what it substitutes, so an operand that itself
        carries a Slot is left alone; it also takes any number of arguments
        silently, which is why the count check above stands in front rather than
        here - too few operands would leave a slot standing in the result. *)
-    indexUnitsOn[indexPlanExpression[plan] @@ operands, units]
+    unitsOn[indexPlanExpression[plan] @@ magnitudes, units]
 ]
 
 
@@ -438,8 +409,8 @@ indexExecuteReduction[plan_Association, operands_List, reducer_, count_] := Modu
     explicit = indexExplicitOperands[ArrayIndexReduce, reducer, operands];
     degree = indexReducerDegree[reducer, count];
     If[degree === None, Return[indexOnQuantities[plan, explicit], Module]];
-    {magnitudes, units} = indexUnitsOff[explicit];
-    indexUnitsOn[indexPlanExpression[plan] @@ magnitudes, units, degree]
+    {magnitudes, units} = unitsOff[explicit];
+    unitsOn[indexPlanExpression[plan] @@ magnitudes, units, degree]
 ]
 
 indexExecuteApplication[plan_Association, operands_List, f_] :=

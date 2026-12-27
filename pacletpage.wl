@@ -7,7 +7,7 @@
    of the ref PACLETPAGE_REF names, by default the release tag below, and MarkdownToNotebook as the
    plain .wl of the ref MTN_REF names, by default main. Nothing is read from another checkout on
    this machine or from the Wolfram Cloud, so a build runs the same on a development machine and on
-   a runner, and does not depend on the cloud being up. A failed fetch is fatal.
+   a runner, and does not depend on the cloud being up. A fetch that keeps failing is fatal.
 
    PacletPage is read from the Kernel file of the copy fetched, not through the paclet manager:
    a paclet directory loaded beside installed copies of the same paclet loses to an installed
@@ -18,12 +18,22 @@ $repositoryDirectory = DirectoryName[$InputFileName];
 $pacletDirectory = FileNameJoin[{$repositoryDirectory, "Arrays"}];
 $toolsDirectory = FileNameJoin[{$repositoryDirectory, "build", "tools"}];
 
-$pacletPageRef = Replace[Environment["PACLETPAGE_REF"], Except[_String?(StringLength[#] > 0 &)] -> "v0.3.69"];
+$pacletPageRef = Replace[Environment["PACLETPAGE_REF"], Except[_String?(StringLength[#] > 0 &)] -> "v0.4.4"];
 $markdownToNotebookRef = Replace[Environment["MTN_REF"], Except[_String?(StringLength[#] > 0 &)] -> "main"];
 
-(* a URL's body written to a file, or the script stops; the network is enabled for this kernel
-   alone, since $AllowInternet is a machine-wide setting that other kernels switch off *)
-fetchToFile[url_String, file_String] := With[{response = Block[{$AllowInternet = True}, URLRead[url]]},
+(* the response to a URL, asked for again after each pause while the server fails or does not
+   answer; the network is enabled for this kernel alone, since $AllowInternet is a machine-wide
+   setting that other kernels switch off *)
+fetch[url_String, pauses_List] := With[{response = Block[{$AllowInternet = True}, URLRead[url]]},
+    If[ pauses === {} || MatchQ[response, _HTTPResponse] && response["StatusCode"] < 500,
+        response,
+        Pause[First[pauses]];
+        fetch[url, Rest[pauses]]
+    ]
+];
+
+(* a URL's body written to a file, or the script stops *)
+fetchToFile[url_String, file_String] := With[{response = fetch[url, {5, 20, 60}]},
     If[ ! MatchQ[response, _HTTPResponse] || response["StatusCode"] =!= 200,
         Print["FATAL: could not fetch ", url, ": ", Replace[response, r_HTTPResponse :> r["StatusCode"]]];
         Exit[1]

@@ -106,4 +106,5 @@ wolframscript -f release.wls              # the paclet resource and the document
 `PACLETPAGE_REF` and `MTN_REF` pick the refs the two are fetched at, and `PACLETPAGE_PARALLEL` a
 number of parallel kernels for the pages. A submission runs in a kernel connected to the Wolfram
 Cloud as an account that owns the publisher `Wolfram`, and a release in one connected to the
-account the site is published in.
+account the site is published in. The site keeps every version published to it and offers them in a
+menu; `--republish` replaces a version that was deployed from another commit.

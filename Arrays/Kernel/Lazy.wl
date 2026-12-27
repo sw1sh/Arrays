@@ -823,6 +823,8 @@ RegisterLazyHead[Function, <|
    downward tier move coercion refuses, and it carries the same cost as any
    other ArrayMaterialize of an explicit container. *)
 
+lazyConstant[a_ ? outsideContainerQ] := Replace[containerData[a], data : Except[_Missing] :> lazyConstant[data]]
+
 lazyConstant[a_] := lazyConstantOf[If[ArrayQ[a], a, ArrayMaterialize[a]]]
 
 lazyConstantOf[a_] := With[{body = heldValue[a]},

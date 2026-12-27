@@ -7,6 +7,7 @@ URI: Wolfram/Arrays/ref/ArrayMaterialize
 Keywords: [materialize, normal form, wrapper container, quantity magnitude, lazy expansion, deferred tree]
 SeeAlso: [ArrayPack, ArrayExplicitValues, ArrayExplicitQ, ArrayLazyQ, ArraySymbolicQ, ArrayComputeNativeQ, ArrayReplaceAll, ArrayDeclareShape, ArrayObject, ArrayCoerce]
 RelatedGuides: [Arrays]
+RelatedTutorials: [ExtendingContainers]
 ---
 
 ## Usage
@@ -20,6 +21,7 @@ RelatedGuides: [Arrays]
 - A named [Tabular]() materializes per column: each column materializes via [Normal]() to a packed vector and the columns recombine by [Transpose](). An anonymous all-numeric [Tabular]() converts to a packed matrix via [Normal]().
 - An [EventSeries]() materializes as [Normal]() of its `"Values"` column. The time index is separate metadata, recoverable for a rebuild from <code>*a*["Times"]</code>.
 - A [DataStructure]() array store (`"DynamicArray"` or `"FixedArray"`) materializes as an immediate packed snapshot of its elements: the handles have reference semantics, with copies aliasing the same store, so the snapshot is immune to later mutation of the source handle.
+- A container of another package gives the array that the package defines [ArrayMaterialize]() to give, and its [Normal]() if the package defines that instead. An operation that the package does not define is done on that array, in the container it comes in, and stays unevaluated with a message if the definition gives no array.
 - A lazy array-valued [InterpolatingFunction]() application expands per scalar: each component becomes its own scalar interpolating function applied to the parameter.
 - A bare array-valued [InterpolatingFunction]() with a single input coordinate expands to the component interpolations themselves, unapplied: the container is unapplied, so its elements are unapplied too.
 - An [NDSolve]() solution whose grid repeats an abscissa is discontinuous there: an event that resets the state, or a restart at a discontinuity of the equations, ends one run of the grid and starts the next at the same time with a new value. Each component is then interpolated run by run, and the runs are joined by a [Piecewise]() that takes the left run's value at the repeated time and the right run's above it, as the interpolant itself does; an element of the bare form across such a jump is a [Function]() of the parameter rather than an [InterpolatingFunction](). A repeat that carries the same value on both sides is no discontinuity, and the component stays one interpolation.
@@ -27,7 +29,7 @@ RelatedGuides: [Arrays]
 - An unapplied [Function]() gives an array of scalar [Function]() expressions of the same parameters: the container is unapplied, so its elements are unapplied too. Where the body is an explicit array of the container shape the body is mapped over; where it is not, as for a shape declared with [ArrayDeclareShape](), each element wraps an [Indexed]() of the body instead.
 - A source [NetGraph]() or [NetChain]() materializes as <code>*net*[]</code>, the one call that evaluates it.
 - A lazy head with no per-scalar form, such as a [ParametricFunction](), expands through [Indexed](): every element is a scalar expression that substitutes to the right value, at the cost of one whole-array evaluation per element instead of one for the array.
-- A deferred structural tree, one whose leaves are all explicit containers, materializes through [Activate](), which is the computation it defers.
+- A deferred structural tree, one whose leaves are all explicit containers, materializes through [Activate](), which is the computation it defers. If a leaf is a container that the functions of the tree do not take, such as a [NumericArray]() or a container of another package, the tree is computed with the functions of this paclet instead.
 - A leafless symbolic container has no elements to materialize and gives the input itself.
 
 ## Basic Examples

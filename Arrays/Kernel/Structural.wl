@@ -2,6 +2,7 @@ Package["Wolfram`Arrays`"]
 
 PackageExport[ArrayTranspose]
 PackageExport[ArrayContract]
+PackageExport[ArrayContractNative]
 PackageExport[ArrayPart]
 PackageExport[SimplifyArray]
 PackageExport[ArrayName]
@@ -12,10 +13,13 @@ PackageExport[ArrayConjugate]
 PackageScope[deltaOperandQ]
 PackageScope[unitsOff]
 PackageScope[unitsOn]
+PackageScope[contractedOnHost]
 
 ArrayTranspose::usage = "ArrayTranspose[a, perm] transposes an array container by the given permutation, in any form Transpose takes (a list of the levels, m <-> n, Cycles, or a number of places to rotate the levels by), composing permutations of nested Transpose forms, and keeping symbolic containers in unevaluated form; a lazy container stays lazy where its head supplies a lazy-preserving rebuild (the value grid of an InterpolatingFunction, the branch values of a Piecewise, the body of a Function) and materializes through ArrayMaterialize where it does not, as for a ParametricFunction."
 
 ArrayContract::usage = "ArrayContract[a, pairs] contracts the given index pairs of an array container, keeping symbolic containers in inactive TensorContract form; a lazy container contracts through its head's lazy-preserving rebuild and stays lazy, unless the contraction leaves no array at all. The pairs are slot groups: a group of two slots is an ordinary contraction, a group of one slot sums that slot, and a group of three or more is a generalized trace over the slots it names; every slot names a level the operands have and names it once, and a specification that does not is left as an inactive TensorContract node without the tensor product being built. A List argument is ONE array, whose own levels the pairs number, so ArrayContract[{{1, 2}, {3, 4}}, {{1, 2}}] is a trace, matching its SparseArray form; the equivalence holds for a List whose elements are not themselves array containers.\nArrayContract[Inactive[TensorProduct][a1, a2, ...], pairs] contracts an operand SET, the pairs numbering the levels of the operands concatenated. The operands are contracted against each other and the tensor product is never built, which is what keeps the containers: an all-SparseArray set gives a SparseArray, packed operands give a packed array, exact operands stay exact, and a QuantityArray set gives a QuantityArray carrying the product of the units. A contraction over a SparseArray with a non-zero background, and one over two structured atoms such as SymmetrizedArray, is dense, that being what contracting the operands pairwise gives; a node of ONE operand has no product to keep that operand out of and contracts it bare, so a single structured operand keeps its structure. A SymbolicDeltaProductArray, a SymbolicIdentityArray and a SymbolicOnesArray, bare or in a node whose other operands are explicit arrays and scalars, are contracted by identifying the indices they tie together and are never expanded: deltas alone give a delta, values that land on a diagonal of the output give a SparseArray, and otherwise the result is the contraction of the remaining operands, an index a delta ties across two of them while keeping a leg of its own being multiplied block by block rather than through their tensor product; a delta whose groups tie levels of different dimensions contracts through its dense form. A delta given inactive, as Inactive[SymbolicDeltaProductArray][...], is the delta it activates to, and leaves the packed arrays beside it packed where the evaluator unpacks them beside an active one. The container of a delta contraction is the one the kernel's arithmetic gives: a set mixing sparse and dense operands gives a SparseArray where nothing is summed between them and a dense array where something is, and a QuantityArray with a unit per column contracts as the array of its elements. A delta beside a lazy operand is kept for the lazy rebuild rather than expanded, and beside a symbolic one stays in the inert node. The result is a container of the tier ArrayUnify joins the operands to: explicit operands contract through the tensor product, a bare scalar among them being multiplied in after the contraction, which keeps a packed result packed, an operand set carrying a symbolic container gives a symbolic node, written with Inactive[TensorContract] where it holds a delta or a group that is not a pair, since the active TensorContract contracts by its own rule once the symbols have values and ArrayMaterialize is what contracts such a node, and one carrying exactly one lazy container and no symbolic one is contracted against the value grid, branch values or body of that operand and stays lazy where its head supplies a lazy-preserving rebuild. An operand set carrying SEVERAL lazy containers, and a contraction that leaves no array at all, have no lazy form between them: every lazy operand is expanded per scalar and the contraction is explicit, giving an array - or, for a full contraction, a scalar - of expressions that substitute to the contracted values. A NumericArray, a ByteArray, a Dataset, a Tabular and an ArrayObject handle among the operands are materialized first, TensorContract having no evaluation on those heads. A list that holds an array container and is not a list of plain Lists is an operand set given in place of a node, and is declined with a message naming the tensor-product spelling, since a List already means one array; a declined call is not an array container, so it has no tier and no dimensions, no accessor answers for it, and Normal of it is the call itself, its operands unconverted."
+
+ArrayContractNative::usage = "ArrayContractNative[{ind1, ind2, ...} -> out, a1, a2, ...] is the contraction that a container defined outside Wolfram/Arrays performs itself. It has no definitions of its own: a package gives it an UpValue on the head of its container, and ArrayContract, with every index function that contracts, asks it whenever an operand is such a container and satisfies ArrayComputeNativeQ. ind_k lists the indices of the levels of a_k, {} for a scalar, and out the indices of the result; the operands are multiplied and every index that is not in out is summed. The indices are positive integers numbered in the order they first appear, so a matrix product is {{1, 2}, {2, 3}} -> {1, 3}. An index repeated within one operand is its diagonal; every index of out is carried by an operand and occurs in out once. A definition declines by leaving the call unevaluated, and the container is then materialized and contracted as an ordinary array."
 
 ArrayPart::usage = "ArrayPart[a, {i1, i2, ...}] gives the part of an array container at the given indices, each a position, All, a Span or a list of positions, which address the levels as they do in Part: a position drops its level, and any other index keeps it. A symbolic container is sliced structurally, by its name; a lazy container is expanded per scalar first, since Part on an inert lazy form reaches the expression tree rather than the array; a deferred structural tree, whose leaves are all explicit, is activated first for the same reason, and a structural tree that carries a symbolic container is left unevaluated rather than sliced wrongly."
 
@@ -29,6 +33,10 @@ ArrayReplaceAll::usage = "ArrayReplaceAll[a, rules] applies rules to an array co
 
 ArrayConjugate::usage = "ArrayConjugate[a] conjugates an array container, preserving SparseArray, packed and NumericArray containers, keeping a lazy container lazy where its head supplies a lazy-preserving rebuild and materializing it where it does not, and keeping symbolic containers in unevaluated form."
 
+
+ArrayContractNative::dims = "the definition of ArrayContractNative for `1` gave a result with dimensions `2` where the contraction has dimensions `3`; the result is discarded and the materialized operands are contracted."
+
+ArrayContractNative::failed = "the definition of ArrayContractNative for `1` gave `2`; the materialized operands are contracted."
 
 ArrayContract::operands = "`1` is a list of array containers: a List argument is one array, whose own levels the pairs number, and a set of operands to contract against each other is spelled Inactive[TensorProduct][a1, a2, ...], over whose concatenated levels the pairs run."
 
@@ -81,15 +89,15 @@ ArrayPart[a : _List | _SparseArray, is : {__}] := Part[a, ##] & @@ is
    it and ArrayPart is left unevaluated rather than handing back an operand of
    the node. *)
 ArrayPart[a_ ? ArrayLazyQ, is : {__}] := With[{data = ArrayMaterialize[a]},
-    ArrayPart[data, is] /; ArrayExplicitQ[data]
+    ArrayPart[data, is] /; arrayDataQ[data]
 ]
 
 (* An explicit container answers Part as the array it is, with these exceptions,
    whose part is the one of their materialized data.  A row of a Tabular is a
    TabularRow, an element of an EventSeries is a time beside a value, a
    DataStructure takes one position and nothing else, and Part on a member of the
-   SymbolicIdentityArray family reaches the arguments of its expression, which
-   are a specification and no elements. *)
+   SymbolicIdentityArray family reaches the arguments of its expression, which are
+   a specification and no elements. *)
 
 partOnDataQ[_Tabular, is_] := ! keptIndexQ[First[is]] && AllTrue[Rest[is], keptIndexQ]
 
@@ -101,9 +109,9 @@ partOnDataQ[_SymbolicIdentityArray | _SymbolicDeltaProductArray | _SymbolicZeros
 
 partOnDataQ[_, _] := False
 
-ArrayPart[a_ ? ArrayExplicitQ, is : {__}] := With[{data = If[partOnDataQ[a, is], ArrayMaterialize[a], a]},
-    (Part[data, ##] & @@ is) /; ArrayExplicitQ[data]
-]
+ArrayPart[a_ ? outsideContainerQ, is : {__}] := With[{data = containerData[a]}, ArrayPart[data, is] /; arrayDataQ[data]]
+
+ArrayPart[a_ ? arrayDataQ, is : {__}] := With[{data = If[partOnDataQ[a, is], ArrayMaterialize[a], a]}, Part[data, ##] & @@ is]
 
 (* A symbolic array is sliced by its name.  The name takes one application for
    each index that is not All, with an empty one before it for every level kept
@@ -173,11 +181,12 @@ symbolicArray[name_, dims_, dom___] := Switch[Length[dims], 1, VectorSymbol, 2, 
 
 (* === transposition ===
 
-   A permutation has four spellings (permutationLevels in Shape.wl).  Transpose
-   leaves a NumericArray standing beside Cycles, so it is asked with the list of
-   all the levels, whichever the call has.  A permutation that moves nothing is
-   not asked for. *)
-ArrayTranspose[t_NumericArray, perm_] := With[{levels = permutationLevels[perm, ArrayRank[t]], identity = Range[ArrayRank[t]]},
+   A permutation has four spellings (permutationLevels in Shape.wl), and two
+   kinds of container are asked with one of them, the list of all the levels,
+   whichever the call has.  Transpose leaves a NumericArray standing beside
+   Cycles, and a package that transposes its own container should have one form
+   to define.  A permutation that moves nothing is not asked for. *)
+ArrayTranspose[t : _NumericArray | _ ? outsideContainerQ, perm_] := With[{levels = permutationLevels[perm, ArrayRank[t]], identity = Range[ArrayRank[t]]},
     Which[ZeroArrayQ[t], {}, levels === identity, t, True, ArrayTranspose[t, levels]] /; levels =!= perm || levels === identity
 ]
 
@@ -188,6 +197,8 @@ permutationCycles[m_ <-> m_] := Cycles[{}]
 permutationCycles[m_ <-> n_] := Cycles[{{m, n}}]
 
 permutationCycles[perm_] := perm
+
+ArrayTranspose[t_ ? outsideContainerQ, perm_] := With[{data = containerData[t]}, ArrayTranspose[data, perm] /; arrayDataQ[data]]
 
 (* QuantityArray transposes natively and keeps its wrapper on the generic
    clause; the remaining wrappers have no native Transpose and materialize. *)
@@ -237,8 +248,6 @@ ArrayTranspose[q_QuantityArray, perm : {__Integer}] := With[{unit = operandUnit[
     ]
 ] /; ! DuplicateFreeQ[perm]
 
-ArrayTranspose[t_, perm_] := If[ZeroArrayQ[t], {}, SimplifyArray @ Transpose[t, permutationCycles[perm]]]
-
 (* Nested transposes are one: a level goes where the second permutation takes
    the place the first one puts it at. *)
 ArrayTranspose[(Verbatim[Transpose] | Inactive[Transpose])[t_, perm1_ : {2, 1}], perm2_] := With[{product = composedPermutation[perm1, perm2, t]},
@@ -273,6 +282,10 @@ ArrayTranspose[a_ ? lazyContainerQ, perm_] := With[{levels = permutationLevels[p
         True, lazyStructuralOp[Transpose[#, levels] &, a]
     ]
 ]
+
+(* Every other array.  A rule with a condition is tried in the order of the
+   definitions, so this one is the last. *)
+ArrayTranspose[t_, perm_] := If[ZeroArrayQ[t], {}, SimplifyArray @ Transpose[t, permutationCycles[perm]]] /; ! outsideContainerQ[t]
 
 
 (* === the mixing point ===
@@ -638,15 +651,18 @@ unitProduct[{unit_}, 1] := unit
 
 unitProduct[units_List, degree_] := (Times @@ Replace[units, MixedUnit[{first_, ___}] :> first, {1}]) ^ degree
 
-unitsOn[result_, {}, _ : 1] := result
+unitsOn[result_, {}, ___] := result
 
-unitsOn[result_, units_List, degree_ : 1] := With[{unit = unitProduct[units, degree]},
-    Which[
-        unit === 1, result,
-        NumericQ[result], First[QuantityArray[{result}, unit]],
-        ArrayDimensions[result] === {}, Quantity[result, unit],
-        True, QuantityArray[result, unit]
-    ]
+unitsOn[result_, units_List, degree_ : 1, rank_ : Automatic] := With[{unit = unitProduct[units, degree]},
+    If[unit === 1, result, withUnit[contractedOnHost[result, rank], unit]]
+]
+
+withUnit[a_QuantityArray, unit_] := Quantity[1, unit] a
+
+withUnit[a_, unit_] := Which[
+    NumericQ[a], First[QuantityArray[{a}, unit]],
+    ArrayDimensions[a] === {}, Quantity[a, unit],
+    True, QuantityArray[a, unit]
 ]
 
 classRouteQ[arrays_List, c_] :=
@@ -979,12 +995,133 @@ contractComputesQ[arrays_, c_] := operandTierJoin[arrays] === "Explicit" && cont
     ]
 
 contractJoin[arrays_, c_] := With[{lifted = unitsOff[arrays]},
-    unitsOn[contractJoin[First[lifted], c], Last[lifted]]
+    unitsOn[contractJoin[First[lifted], c], Last[lifted], 1, contractedRank[arrays, c]]
 ] /; MemberQ[arrays, _QuantityArray] && (Length[arrays] > 1 || ! ListQ[operandUnit[First[arrays]]]) && contractComputesQ[arrays, c]
 
 contractJoin[arrays_, c_] := With[{r = batchPairContract[arrays, c]}, r /; r =!= None]
 
 contractJoin[arrays_, c_] := With[{r = deltaContract[arrays, c]}, r /; ! MissingQ[r]]
+
+(* === the contraction of a container of another package ===
+
+   An operand of a node is a part of an argument of ArrayContract, where no
+   definition attached to its head is found, so a container that computes for
+   itself is asked through ArrayContractNative, which has the operands as its
+   arguments and no rule of its own.  It is asked for the contraction and not for
+   the node: a delta is an identity between indices and a group of slots is one
+   index, and the classes deltaStructure merges them into are the indices of a
+   sum of products, the form a library of tensors takes a contraction in.
+
+   The remaining cases are put into that one form.  An index of the result that
+   no operand carries, and a factor counting an index that was summed with none
+   to carry it, are operands more: a vector of ones and a number.  An index the
+   result carries at several levels is kept at the first of them and tied to the
+   others by an array of zeros and ones, no larger than the result it is a
+   diagonal of.  The indices are numbered as they appear, so that a contraction
+   of one kind is always the same call.
+
+   A definition declines by leaving the call as it is, which is what a rule whose
+   condition fails does.  A result that is a failure, or that has not the
+   dimensions of the contraction, is reported and not taken.  A package whose tensors
+   have no rank 0 gives a full contraction as its container of one element, and
+   that is taken as it stands: read out here, the number would be cut off from
+   the computation that made it. *)
+
+nativeContraction[arrays_List, c_] := Module[{deltaQ, dims, structure, result, call},
+    deltaQ = Map[deltaOperandQ, arrays];
+    dims = MapThread[If[#2, deltaDimensions[#1], ArrayDimensions[#1]] &, {arrays, deltaQ}];
+    If[ ! AllTrue[Catenate[dims], IntegerQ], Return[Missing["NotApplicable"], Module]];
+    structure = deltaStructure[{deltaQ, dims, Map[deltaSlotGroups, Pick[arrays, deltaQ]], c}];
+    If[ MissingQ[structure], Return[structure, Module]];
+    call = nativeCall[structure, Pick[arrays, deltaQ, False]];
+    result = ArrayContractNative @@ call;
+    Which[
+        Head[result] === ArrayContractNative, Missing["Declined"],
+        FailureQ[result], Message[ArrayContractNative::failed, First[call], result]; Missing["Failed"],
+        nativeResultQ[result, structure["FreeDims"]], result,
+        True, Message[ArrayContractNative::dims, First[call], ArrayDimensions[result], structure["FreeDims"]]; Missing["Dimensions"]
+    ]
+]
+
+nativeResultQ[result_, dims_] := With[{given = ArrayDimensions[result]},
+    given === dims || dims === {} && given === {1} && outsideContainerQ[result]
+]
+
+nativeCall[structure_, operands_List] := Module[{indices, out, carried, dimOf, next, extra = {}, order},
+    dimOf = structure["DimOf"];
+    indices = Map[#[[2, #[[3]]]] &, structure["PartnerSlots"]];
+    out = structure["OutClasses"][[structure["SlotOf"]]];
+    carried = structure["Covered"];
+    next = Length[dimOf];
+    Do[
+        With[{class = out[[First[levels]]], others = next + Range[Length[levels] - 1]},
+            next = next + Length[others];
+            out[[Rest[levels]]] = others;
+            AppendTo[extra, {Prepend[others, class], nativeDiagonal[dimOf[class], Length[levels]]}];
+            carried = Append[carried, class]
+        ],
+        {levels, structure["Groups"]}
+    ];
+    extra = Join[
+        extra,
+        Map[{{#}, ConstantArray[1, dimOf[#]]} &, Complement[structure["OnesClasses"], carried]],
+        If[structure["SummedFactor"] === 1, {}, {{{}, structure["SummedFactor"]}}]
+    ];
+    indices = Join[indices, extra[[All, 1]]];
+    order = First /@ PositionIndex[DeleteDuplicates[Catenate[indices]]];
+    Join[{Map[Lookup[order, #] &, indices] -> Lookup[order, out]}, operands, extra[[All, 2]]]
+]
+
+nativeDiagonal[n_, rank_] := Normal[SparseArray[Table[ConstantArray[i, rank] -> 1, {i, n}], ConstantArray[n, rank]]]
+
+(* The value of a contraction as an array the kernel computes with.  A package
+   gives it in any container.  Its own container of one element is read out as the
+   scalar it stands for where the contraction leaves no index. *)
+contractedOnHost[a : _List | _SparseArray, _] := a
+
+contractedOnHost[a_ArrayObject ? ArrayObjectQ, rank_] := contractedOnHost[a["Data"], rank]
+
+contractedOnHost[a_ ? outsideContainerQ, rank_] := Replace[containerData[a], {
+    _Missing :> a,
+    data_ ? arrayDataQ :> If[rank === 0, First[Flatten[Normal[data]]], ArrayComputable[data]]
+}]
+
+contractedOnHost[a_, _] := If[ArrayExplicitQ[a], ArrayComputable[a], a]
+
+(* The set is contracted by its container where every operand has its elements.  A
+   deferred tree beside it is computed first, having them only once it is.  A set
+   with a lazy operand is contracted by the rebuild of that operand, over arrays,
+   and one with a symbolic operand is not contracted at all: the node holds the
+   container as a leaf, uncopied, and inactive, since TensorContract would
+   decline it with a message once the symbols have values, where
+   ArrayMaterialize contracts it.  A container that has no elements to give
+   leaves an inert node too.  One container with nothing to contract is itself. *)
+
+outsideContract[arrays_List, c_] := Module[{operands, result},
+    If[AnyTrue[arrays, ZeroArrayQ], Return[{}, Module]];
+    If[ c === {} && Length[arrays] === 1, Return[First[arrays], Module]];
+    If[ operandTierJoin[arrays] === "Symbolic",
+        operands = Replace[arrays, a_ /; ! outsideContainerQ[a] && ! nativeOperandQ[a, True] :> ArrayMaterialize[a], {1}];
+        Return[If[c === {}, Inactive[TensorProduct] @@ operands, Inactive[TensorContract][Inactive[TensorProduct] @@ operands, c]], Module]
+    ];
+    operands = Replace[arrays, a_ ? deferredTreeQ :> deferredOperand[a], {1}];
+    result = If[ operandTierJoin[operands] === "Explicit" && AnyTrue[operands, outsideNativeQ],
+        nativeContraction[operands, c],
+        Missing["NotApplicable"]
+    ];
+    If[ ! MissingQ[result], Return[result, Module]];
+    operands = Replace[operands, a_ ? outsideContainerQ :> containerData[a], {1}];
+    If[ MemberQ[operands, Missing["NoData"]],
+        Inactive[TensorContract][Inactive[TensorProduct] @@ arrays, c],
+        contractJoin[operands, c]
+    ]
+]
+
+(* The set may hold a container in an ArrayObject handle, which is taken off
+   first. *)
+contractJoin[arrays_, c_] := With[{operands = Replace[arrays, o_ArrayObject ? ArrayObjectQ :> o["Data"], {1}]},
+    outsideContract[operands, c] /; AnyTrue[operands, outsideContainerQ]
+] /; ! MatchQ[arrays, {(_List | _SparseArray) ...}]
 
 contractJoin[arrays_, c_] := contractJoin[Replace[arrays, a_ ? inactiveDeltaQ :> activeDelta[a], {1}], c] /;
     AnyTrue[arrays, inactiveDeltaQ]
@@ -1221,6 +1358,8 @@ ArrayContract[Inactive[TensorProduct][arrays__], c_] := contractJoin[{arrays}, c
 
 ArrayContract[a_QuantityArray, c_] := contractJoin[{a}, c] /; contractComputesQ[{a}, c]
 
+ArrayContract[a_ ? outsideContainerQ, c_] := contractJoin[{a}, c]
+
 (* A single lazy container is the one-operand case of the same rule: its tier
    join is its own tier, and TensorContract on an inert lazy form reaches the
    expression TREE rather than the array, so it goes through the rebuild too - or,
@@ -1357,7 +1496,9 @@ ArrayMap[f_, a_List, level_ : {-1}] := If[ Developer`PackedArrayQ[a],
    Normal), densifying like the NumericArray precedent below. *)
 ArrayMap[f_, a_ ? wrapperExplicitQ, level_ : {-1}] := Map[f, ArrayMaterialize[a], containerLevels[level, ArrayRank[a]]]
 
-ArrayMap[f_, a_ ? ArrayExplicitQ, level_ : {-1}] := Map[f, Normal[a], containerLevels[level, ArrayRank[a]]]
+ArrayMap[f_, a_ ? outsideContainerQ, level_ : {-1}] := With[{data = containerData[a]}, ArrayMap[f, data, level] /; arrayDataQ[data]]
+
+ArrayMap[f_, a_ ? arrayDataQ, level_ : {-1}] := Map[f, Normal[a], containerLevels[level, ArrayRank[a]]]
 
 (* A lazy container maps at element level through its head's lazy-preserving
    rebuild and stays lazy: the value grid of an InterpolatingFunction is
@@ -1426,6 +1567,8 @@ ArrayReplaceAll[a_NumericArray, rules_] := numericArrayLike[a, scopedReplaceAll[
    inside the wrapper atoms. *)
 ArrayReplaceAll[a_ ? wrapperExplicitQ, rules_] := scopedReplaceAll[ArrayMaterialize[a], rules]
 
+ArrayReplaceAll[a_ ? outsideContainerQ, rules_] := With[{data = containerData[a]}, ArrayReplaceAll[data, rules] /; arrayDataQ[data]]
+
 (* Structured atoms are substitution-opaque for the same reason: sa /. rules
    returns a SymmetrizedArray or a DiagonalMatrix whose elements are untouched, a
    silent no-op.  Substitution therefore goes Normal -> ReplaceAll, densifying. *)
@@ -1437,7 +1580,7 @@ ArrayReplaceAll[a_ ? arrayAtomQ, rules_] := scopedReplaceAll[Normal[a], rules]
    single element taken out of one by ArrayPart - and a plain ReplaceAll would
    rewrite their parameter specifications instead of applying them.  An array
    with no Function anywhere in it takes the plain path unchanged. *)
-ArrayReplaceAll[a_, rules_] := scopedReplaceAll[a, rules]
+ArrayReplaceAll[a_, rules_] := scopedReplaceAll[a, rules] /; ! outsideContainerQ[a]
 
 
 (* Conjugate does not take a NumericArray, and an array of real numbers is its
@@ -1451,7 +1594,9 @@ ArrayConjugate[a_NumericArray] := If[ StringStartsQ[NumericArrayType[a], "Comple
    explicit clause; the storage wrappers materialize first. *)
 ArrayConjugate[a_ ? opaqueWrapperQ] := Conjugate[ArrayMaterialize[a]]
 
-ArrayConjugate[a_ ? ArrayExplicitQ] := Conjugate[a]
+ArrayConjugate[a_ ? outsideContainerQ] := With[{data = containerData[a]}, ArrayConjugate[data] /; arrayDataQ[data]]
+
+ArrayConjugate[a_ ? arrayDataQ] := Conjugate[a]
 
 (* Conjugation goes through the same rebuild-or-materialize route as the
    structural ops, so a rebuildable head keeps its laziness instead of being

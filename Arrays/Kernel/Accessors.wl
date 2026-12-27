@@ -10,6 +10,10 @@ PackageExport[ArrayPack]
 (* Shared with Structural.wl, which finishes a residual tensor product the way
    the materialization route below does. *)
 PackageScope[deferredActivate]
+PackageScope[deferredOperand]
+
+(* The elements of a container of another package. *)
+PackageScope[containerData]
 
 
 ArrayExplicitValues::usage = "ArrayExplicitValues[a] gives the explicitly stored values of a SparseArray, or the nonzero values of any other explicit array container via an on-demand SparseArray wrap; lazy and symbolic containers give Missing[\"NotExplicit\"]."
@@ -18,7 +22,9 @@ ArrayExplicitPositions::usage = "ArrayExplicitPositions[a] gives the positions o
 
 ArrayExplicitLength::usage = "ArrayExplicitLength[a] gives the number of explicitly stored values of a SparseArray, or of nonzero values of any other explicit array container via an on-demand SparseArray wrap; lazy and symbolic containers give Missing[\"NotExplicit\"]."
 
-ArrayMaterialize::usage = "ArrayMaterialize[a] gives an explicit array of scalar expressions for any array container: Normal for explicit containers, with wrapper-specific routes: QuantityMagnitude for a QuantityArray, per-column Normal for a named Tabular, Normal of the \"Values\" column for an EventSeries, and an immediate packed snapshot of the elements for a DataStructure store, whose handles otherwise alias each other; a lazy container expands per scalar where its head has a per-scalar form (reinterpolation for an InterpolatingFunction, run by run across a grid that repeats an abscissa where the solution jumps and joined left-continuously as the interpolant joins them, per-position branch threading for a Piecewise, an array of scalar Functions for a Function) and through Indexed where it has none, as for a ParametricFunction; a deferred structural tree, whose leaves are all explicit, is activated; the leafless symbolic containers give the input itself."
+ArrayMaterialize::usage = "ArrayMaterialize[a] gives an explicit array of scalar expressions for any array container: Normal for explicit containers, with wrapper-specific routes: QuantityMagnitude for a QuantityArray, per-column Normal for a named Tabular, Normal of the \"Values\" column for an EventSeries, and an immediate packed snapshot of the elements for a DataStructure store, whose handles otherwise alias each other; a container of another package gives what the package defines, or its Normal where that is what the package defines; a lazy container expands per scalar where its head has a per-scalar form (reinterpolation for an InterpolatingFunction, run by run across a grid that repeats an abscissa where the solution jumps and joined left-continuously as the interpolant joins them, per-position branch threading for a Piecewise, an array of scalar Functions for a Function) and through Indexed where it has none, as for a ParametricFunction; a deferred structural tree, whose leaves are all explicit, is activated; the leafless symbolic containers give the input itself."
+
+ArrayMaterialize::nodata = "`1` satisfies ArrayExplicitQ and has no array to give: a container defined outside Wolfram/Arrays needs a definition of ArrayMaterialize or of Normal for its head that gives the elements as an array."
 
 ArrayComputable::usage = "ArrayComputable[a] gives a form of an array container that the kernel computes with directly: a container whose arithmetic is native (ArrayComputeNativeQ) is returned unchanged, and any other explicit container is materialized, since Dot, Norm, KroneckerProduct and Eigensystem do not traverse a storage-only container. Lazy and symbolic containers are returned unchanged, because there is no computable form of one short of binding its parameters."
 
@@ -49,7 +55,9 @@ toSparseArray[a_] := SparseArray[a]
 
 ArrayExplicitValues[a_SparseArray] := a["ExplicitValues"]
 
-ArrayExplicitValues[a_ ? ArrayExplicitQ] := If[ZeroArrayQ[a], {}, toSparseArray[a]["ExplicitValues"]]
+ArrayExplicitValues[a_ ? outsideContainerQ] := With[{data = containerData[a]}, ArrayExplicitValues[data] /; arrayDataQ[data]]
+
+ArrayExplicitValues[a_ ? arrayDataQ] := If[ZeroArrayQ[a], {}, toSparseArray[a]["ExplicitValues"]]
 
 ArrayExplicitValues[a_ ? ArrayLazyQ] := Missing["NotExplicit"]
 
@@ -58,7 +66,9 @@ ArrayExplicitValues[a_ ? ArraySymbolicQ] := Missing["NotExplicit"]
 
 ArrayExplicitPositions[a_SparseArray] := a["ExplicitPositions"]
 
-ArrayExplicitPositions[a_ ? ArrayExplicitQ] := If[ZeroArrayQ[a], {}, toSparseArray[a]["ExplicitPositions"]]
+ArrayExplicitPositions[a_ ? outsideContainerQ] := With[{data = containerData[a]}, ArrayExplicitPositions[data] /; arrayDataQ[data]]
+
+ArrayExplicitPositions[a_ ? arrayDataQ] := If[ZeroArrayQ[a], {}, toSparseArray[a]["ExplicitPositions"]]
 
 ArrayExplicitPositions[a_ ? ArrayLazyQ] := Missing["NotExplicit"]
 
@@ -67,7 +77,9 @@ ArrayExplicitPositions[a_ ? ArraySymbolicQ] := Missing["NotExplicit"]
 
 ArrayExplicitLength[a_SparseArray] := a["ExplicitLength"]
 
-ArrayExplicitLength[a_ ? ArrayExplicitQ] := If[ZeroArrayQ[a], 0, toSparseArray[a]["ExplicitLength"]]
+ArrayExplicitLength[a_ ? outsideContainerQ] := With[{data = containerData[a]}, ArrayExplicitLength[data] /; arrayDataQ[data]]
+
+ArrayExplicitLength[a_ ? arrayDataQ] := If[ZeroArrayQ[a], 0, toSparseArray[a]["ExplicitLength"]]
 
 ArrayExplicitLength[a_ ? ArrayLazyQ] := Missing["NotExplicit"]
 
@@ -109,7 +121,43 @@ ArrayMaterialize[ds_DataStructure ? wrapperExplicitQ] := Developer`ToPackedArray
    visible in ordinary machine reals. *)
 ArrayMaterialize[a_GPUArray] := Normal[a]
 
-ArrayMaterialize[a_ ? ArrayExplicitQ] := Normal[a]
+ArrayMaterialize[a_ ? arrayDataQ] := Normal[a]
+
+(* A container of another package comes this far where the package gives it no
+   ArrayMaterialize, and its Normal is taken.  Where that gives nothing either,
+   the call is left as it is: handing the container back would send every
+   operation that goes through the materialized data round again. *)
+ArrayMaterialize[a_ ? outsideContainerQ] := With[{data = Normal[a]},
+    ArrayMaterialize[data] /; arrayDataQ[data] || (Message[ArrayMaterialize::nodata, a]; False)
+]
+
+(* The elements of a container of another package, for the operations it does not
+   define: an array of this paclet or of the kernel, on which the operation is done
+   by the rules it has for that array.  They may come in any container.  A
+   SparseArray or a NumericArray is kept, and a container of another package is
+   asked in its turn.  A definition that gives no array, or that hands its
+   container back, has no elements to give: that is reported here, once, and the
+   operation that asked is left as it is.  A container of rank 0 has one element,
+   and gives it. *)
+containerData[a_ ? outsideContainerQ] := With[
+    {
+        data = Quiet[
+            NestWhile[Replace[ArrayMaterialize[#], handle_ArrayObject ? ArrayObjectQ :> handle["Data"]] &, a, outsideContainerQ[#2] && #1 =!= #2 &, 2, 8],
+            ArrayMaterialize::nodata
+        ]
+    },
+    If[ arrayDataQ[data] || ArrayRank[a] === 0 && elementQ[data],
+        data,
+        Message[ArrayMaterialize::nodata, a];
+        Missing["NoData"]
+    ]
+]
+
+containerData[a_] := ArrayMaterialize[a]
+
+elementQ[_List | _ArrayMaterialize] := False
+
+elementQ[x_] := ! ArrayContainerQ[x] && ! FailureQ[x] && ! MissingQ[x]
 
 (* A lazy container expands through its registered materialization handler: a
    per-scalar form where the head has one (reinterpolation for an
@@ -160,8 +208,70 @@ ArrayMaterialize[a_ ? lazyContainerQ] := lazyMaterialize[a]
    scalar 0.  Scaling is what a rank-0 factor of a tensor product means, and
    Times threads over an array, so the repair is to take the scalars out and
    multiply them back in. *)
-ArrayMaterialize[a_ ? deferredTreeQ] :=
-    deferredActivate @ Activate[deferredDeltaContractions[unwrapArrayObjects[a]], ArrayContract | TensorContract]
+ArrayMaterialize[a_ ? deferredTreeQ] := With[{tree = unwrapArrayObjects[a]},
+    deferredActivate @ If[ foreignTreeQ[tree],
+        foreignTreeValue[tree],
+        Activate[deferredDeltaContractions[tree], ArrayContract | TensorContract]
+    ]
+]
+
+(* A leaf that is explicit and not ArrayQ - a NumericArray, a GPUArray, a table, a
+   container of another package - is an array to this paclet and not to the
+   kernel: TensorContract, Dot and TensorProduct leave it standing, and the tree
+   came back unevaluated.  Such a tree is computed by the operations here, from
+   the leaves up.  A contraction is ArrayContract of its operands as they are, so
+   a container that contracts for itself does, one contraction after another,
+   and its values are read out once, where another operation or the end of the
+   tree needs them.  Every other node has its operands materialized and is
+   activated with the rest.
+
+   A transpose that merges levels and a reshape to the dimensions {0} make a tree
+   such a one over any leaves.  Of a SparseArray they are what Transpose and
+   ArrayReshape take down the kernel over, and ArrayTranspose and ReshapeArray
+   do not leave them to the kernel. *)
+
+foreignTreeQ[_List | _SparseArray] := False
+
+foreignTreeQ[a_] := With[{operands = structuralNodeOperands[a]},
+    If[ ListQ[operands],
+        fatalNodeQ[a] || AnyTrue[operands, foreignTreeQ],
+        ArrayExplicitQ[a] && ! ArrayQ[a] && ! deltaOperandQ[a]
+    ]
+]
+
+fatalNodeQ[HoldPattern[IgnoringInactive[Transpose[_, perm : {___Integer}]]]] := ! DuplicateFreeQ[perm]
+
+fatalNodeQ[HoldPattern[IgnoringInactive[ArrayReshape[_, {0}, ___]]]] := True
+
+fatalNodeQ[_] := False
+
+foreignTreeValue[node : HoldPattern[IgnoringInactive[(ArrayContract | TensorContract)[t_, c_]]]] /; structuralNodeQ[node] :=
+    contractedOnHost[foreignContraction[t, c], ArrayRank[node]]
+
+foreignTreeValue[HoldPattern[IgnoringInactive[Transpose[t_, perm_]]]] := ArrayTranspose[deferredActivate[foreignTreeValue[t]], perm]
+
+foreignTreeValue[HoldPattern[IgnoringInactive[ArrayReshape[t_, dims_, pad___]]]] := ReshapeArray[deferredActivate[foreignTreeValue[t]], dims, pad]
+
+foreignTreeValue[node_ ? structuralNodeQ] := Head[node] @@ Map[foreignTreeValue, List @@ node]
+
+foreignTreeValue[a_ ? outsideContainerQ] := Replace[containerData[a], {_Missing :> a, data_ :> foreignTreeValue[data]}]
+
+foreignTreeValue[a_] := If[foreignTreeQ[a], ArrayMaterialize[a], a]
+
+foreignContraction[Inactive[TensorProduct][args__], c_] := ArrayContract[Inactive[TensorProduct] @@ Map[foreignOperand, {args}], c]
+
+foreignContraction[t_, c_] := ArrayContract[foreignOperand[t], c]
+
+foreignOperand[node : HoldPattern[IgnoringInactive[(ArrayContract | TensorContract)[t_, c_]]]] /; structuralNodeQ[node] && ArrayRank[node] > 0 :=
+    foreignContraction[t, c]
+
+foreignOperand[node_ ? structuralNodeQ] := deferredActivate[foreignTreeValue[node]]
+
+foreignOperand[a_] := a
+
+(* A deferred tree as an operand of a contraction: computed, and left in the
+   container that contracts for itself where the tree ends in a contraction. *)
+deferredOperand[a_] := With[{tree = unwrapArrayObjects[a]}, If[foreignTreeQ[tree], foreignOperand[tree], ArrayMaterialize[tree]]]
 
 (* A contraction over a product that holds a DELTA among its operands, or whose
    groups are not all pairs, is activated as ArrayContract rather than as
@@ -267,6 +377,8 @@ deferredProductOperands[args_List] :=
 
 ArrayComputable[a_ ? ArrayComputeNativeQ] := a
 
+ArrayComputable[a_ ? outsideContainerQ] := Replace[containerData[a], {_Missing :> a, data_ :> ArrayComputable[data]}]
+
 ArrayComputable[a_ ? ArrayContainerQ] := ArrayMaterialize[a]
 
 ArrayComputable[a_] := a
@@ -298,6 +410,8 @@ packList[a_List] := With[{packed = Developer`ToPackedArray[a]},
 ]
 
 ArrayPack[a_List] := packList[a]
+
+ArrayPack[a_ ? outsideContainerQ] := With[{packed = ArrayPack[containerData[a]]}, If[Developer`PackedArrayQ[packed], packed, a]]
 
 (* Non-List explicit containers pack their materialized data, which routes
    wrapper heads through their dedicated ArrayMaterialize paths (magnitudes

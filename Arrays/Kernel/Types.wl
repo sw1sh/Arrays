@@ -20,7 +20,7 @@ ArrayTier::usage = "ArrayTier[a] gives the tier of an array container: \"Explici
 
 ArrayElementDomain::usage = "ArrayElementDomain[a] gives the element domain of an array container, one of Integers, Rationals, Algebraics, Reals or Complexes, ordered Integers < Rationals < Algebraics < Reals < Complexes. A numeric container type maps into the same lattice (\"Integer64\" and \"UnsignedInteger8\" give Integers, \"Real32\" gives Reals, \"ComplexReal64\" gives Complexes), the exact entries of a List or SparseArray are inferred from the values, a symbolic container gives its declared domain, defaulting to Complexes as Vectors, Matrices and Arrays do, and a structural tree gives the join of its operands. A container whose domain is not known, including every lazy container, gives Missing[\"NotApplicable\"], which contributes nothing to a join rather than making it unknown."
 
-ArrayElementType::usage = "ArrayElementType[a] gives the concrete element type of an array container that carries one, as NumericArray, GPUArray and TabularColumn do (\"Real64\", \"Integer32\", ...); every other container gives Missing[\"NotApplicable\"] and describes its elements through ArrayElementDomain instead."
+ArrayElementType::usage = "ArrayElementType[a] gives the concrete element type of an array container that carries one, as NumericArray, GPUArray and TabularColumn do (\"Real64\", \"Integer32\", ...), and as a container of another package does if the package defines it; every other container gives Missing[\"NotApplicable\"] and describes its elements through ArrayElementDomain instead."
 
 ArrayUnify::usage = "ArrayUnify[{a1, a2, ...}] gives an Association describing the common representation of the given array containers: \"Tier\" is the joined tier, \"Domain\" the joined element domain, \"ElementType\" the concrete numeric type of the join where it has one, and \"Arrays\" the operands coerced to the joined tier. Widening the domain never narrows the precision, so an \"Integer64\" operand joined with a \"Real32\" one gives \"Real64\"; a symbolic operand absorbs, since narrowing it to a machine type would mean materializing it; and an operand whose domain is unknown contributes nothing to the join. An operand with no lift to the joined tier is returned unchanged, which is every explicit or lazy operand of a symbolic join: the symbolic tier is not reachable by coercion, and each such operand is already a legal leaf of the symbolic tree the join builds."
 
@@ -297,6 +297,16 @@ datasetTypeSpec[___] := Missing["NotApplicable"]
    snapshot. *)
 arrayElementSpec[ds_DataStructure] := If[wrapperExplicitQ[ds], valuesSpec[ds["Elements"]], Missing["NotApplicable"]]
 
+(* A container of another package says what its elements are through
+   ArrayElementType, in the names of the numeric types above, and has its
+   elements inspected where it declares no such type. *)
+arrayElementSpec[a_ ? outsideContainerQ] := With[{type = numericTypeSpec[ArrayElementType[a]]},
+    If[ coercionPrecisionQ[type],
+        type,
+        Replace[containerData[a], {data_ ? arrayDataQ :> arrayElementSpec[data], _ :> Missing["NotApplicable"]}]
+    ]
+]
+
 (* The symbolic array heads are spelled out rather than spliced from the
    symbolicArrayHead alias in Classification.wl, for the reason ArrayName in
    Structural.wl spells them out: an assignment evaluates its left-hand side, so
@@ -428,6 +438,8 @@ coercionLegalQ[a_, target_] := target =!= $Failed && tierTargetQ[a, target] && e
 numericArrayData[a_NumericArray] := a
 
 numericArrayData[a_List] := a
+
+numericArrayData[a_ ? outsideContainerQ] := numericArrayData[containerData[a]]
 
 numericArrayData[a_] := ArrayMaterialize[a]
 

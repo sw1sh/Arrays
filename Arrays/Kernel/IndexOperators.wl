@@ -535,7 +535,8 @@ indexApplied[f_, spec_, arg_, bindings_, opts_] := Module[{analysis, operands, e
     ];
     plan = indexOperationPlan[spec, analysis, operands, <|"Operation" -> "Apply", "Function" -> f|>];
     native = indexNativeOperands[plan, operands];
-    If[ elementwise && Length[native] === 1 && ArrayContainerQ[First[native]] && ! MatchQ[First[native], _List | _QuantityArray],
+    If[ elementwise && plan["OutputDimensions"] =!= {} && Length[native] === 1 && ArrayContainerQ[First[native]] &&
+            ! MatchQ[First[native], _List | _QuantityArray],
         With[{moved = indexExecutePlan[indexPlanFor[spec, analysis, operands], operands]},
             Return[ArrayMap[f, moved, {ArrayRank[moved]}], Module]
         ]

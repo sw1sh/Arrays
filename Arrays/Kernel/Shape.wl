@@ -500,6 +500,10 @@ ArrayNumericQ[ds_DataStructure] := wrapperExplicitQ[ds] && VectorQ[ds["Elements"
    numbers, so the generic rung's False is already right. *)
 ArrayNumericQ[_SymbolicIdentityArray | _SymbolicDeltaProductArray | _SymbolicZerosArray | _SymbolicOnesArray] := True
 
+(* A container of another package is judged by the element type it declares, and
+   by its elements where it declares none. *)
+ArrayNumericQ[a_ ? outsideContainerQ] := numericColumnTypeQ[ArrayElementType[a]] || ArrayNumericQ[containerData[a]]
+
 ArrayNumericQ[a_ ? ArrayExplicitQ] := ArrayQ[a, _, NumericQ]
 
 ArrayNumericQ[___] := False
@@ -544,6 +548,10 @@ ArrayNumberQ[a_EventSeries] := With[{values = a["Values"]},
 
 ArrayNumberQ[ds_DataStructure] := wrapperExplicitQ[ds] && VectorQ[ds["Elements"], InexactNumberQ]
 
+ArrayNumberQ[a_ ? outsideContainerQ] := With[{type = ArrayElementType[a]},
+    If[numericColumnTypeQ[type], inexactColumnTypeQ[type], ArrayNumberQ[containerData[a]]]
+]
+
 ArrayNumberQ[a_ ? ArrayExplicitQ] := ArrayQ[a, _, InexactNumberQ]
 
 ArrayNumberQ[___] := False
@@ -555,7 +563,9 @@ ArrayAllZeroQ[a_SparseArray] := TrueQ[a["ImplicitValue"] == 0] && AllTrue[a["Exp
    magnitudes count as zero, matching the magnitude-based materialization. *)
 ArrayAllZeroQ[a_ ? wrapperExplicitQ] := AllTrue[Flatten[ArrayMaterialize[a]], TrueQ[# == 0] &]
 
-ArrayAllZeroQ[a_ ? ArrayExplicitQ] := AllTrue[Flatten[Normal[a]], TrueQ[# == 0] &]
+ArrayAllZeroQ[a_ ? outsideContainerQ] := ArrayAllZeroQ[containerData[a]]
+
+ArrayAllZeroQ[a_ ? arrayDataQ] := AllTrue[Flatten[Normal[a]], TrueQ[# == 0] &]
 
 ArrayAllZeroQ[___] := False
 

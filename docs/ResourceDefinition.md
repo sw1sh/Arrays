@@ -24,6 +24,7 @@ The Arrays paclet is a domain-neutral abstraction over the array containers of t
 - <code>[ArrayExplicitValues]()</code>, <code>[ArrayExplicitPositions]()</code>, <code>[ArrayExplicitLength]()</code>, <code>[ArrayMaterialize]()</code>, <code>[ArrayPack]()</code> reach the stored values and materialize
 - <code>[ArrayTranspose]()</code>, <code>[ArrayContract]()</code>, <code>[ArrayPart]()</code>, <code>[ArrayConjugate]()</code>, <code>[ArrayVector]()</code>, <code>[ReshapeArray]()</code>, <code>[PadArray]()</code>, <code>[SimplifyArray]()</code>, <code>[ArrayName]()</code> operate structurally
 - <code>[ArrayIndexContract]()</code>, <code>[ArrayIndexTransform]()</code>, <code>[ArrayIndexReduce]()</code>, <code>[ArrayIndexApply]()</code> contract, rearrange, reduce and map over axes by name, from a descriptor <code>[ArrayIndexPattern]()</code> compiles and <code>[ArrayIndexPlan]()</code> solves
+- <code>[ArrayContractNative]()</code> is the contraction that a container of another package computes itself
 - <code>[ArrayMap]()</code>, <code>[ArrayReplaceAll]()</code> apply functions and rules to a container
 - <code>[ArrayObject]()</code>, <code>[ArrayObjectQ]()</code> wrap a container in a self-describing handle
 
@@ -35,6 +36,7 @@ The Arrays paclet is a domain-neutral abstraction over the array containers of t
 - A storage-only container is materialized before compute and re-wrapped in its own head where a reconstruction path exists.
 - Structural operations keep a lazy container lazy, and slice a symbolic container structurally: [ArrayPart]() of a [MatrixSymbol]() is a named [VectorSymbol]().
 - [ArrayReplaceAll]() substitutes into a lazy container as a whole, evaluating it a single time, where [ArrayMaterialize]() expands it into one inert application per element.
+- An array type of another package is an explicit container once the package gives its head definitions of [ArrayExplicitQ](), [ArrayDimensions]() and [ArrayMaterialize](). An operation that the package also defines is done by the type itself, and any other is done on the elements.
 - [ArrayObject]() is a handle around any supported container, formatted as a summary box. Every function takes a handle wherever it takes a container, and gives back a raw container rather than another handle.
 - [Association]() is not admitted: its [Dimensions]() and [Normal]() report the entry multiset rather than the represented vector, so it has neither a faithful shape nor a faithful materialization.
 

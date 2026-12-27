@@ -58,11 +58,17 @@ scalarQ[x_] := ! ListQ[x] && ! ArrayContainerQ[x]
 
 ArrayVector[x_ ? scalarQ] := x
 
+(* Flattening is a reshape, so a container of another package that reshapes
+   itself is flattened by that, and any other through its materialized data. *)
+ArrayVector[a_ ? outsideContainerQ] := With[{dims = ArrayDimensions[a]},
+    If[Length[dims] <= 1, a, ReshapeArray[a, {Times @@ dims}]]
+]
+
 (* QuantityArray flattens natively and keeps its wrapper on the generic
    clause; the remaining wrappers flatten their materialized data. *)
 ArrayVector[a_ ? opaqueWrapperQ] := Flatten[ArrayMaterialize[a]]
 
-ArrayVector[a_ ? ArrayExplicitQ] := Flatten[a]
+ArrayVector[a_ ? arrayDataQ] := Flatten[a]
 
 (* A rank-1 lazy container is already a vector, so it passes through before any
    rebuild is attempted: flattening it could only turn a lazy container into a
@@ -124,15 +130,18 @@ ReshapeArray[a_QuantityArray, dims : {___Integer ? NonNegative}, rule_String] :=
     ]
 ]
 
+ReshapeArray[a_ ? outsideContainerQ, dims : {___Integer ? NonNegative}, pad : Repeated[_, {0, 1}]] :=
+    With[{data = containerData[a]}, ReshapeArray[data, dims, pad] /; arrayDataQ[data]]
+
 (* QuantityArray reshapes natively via ArrayReshape and keeps its wrapper on
    the generic clauses; the remaining wrappers reshape materialized data. *)
 ReshapeArray[a_ ? opaqueWrapperQ, dims : {___Integer ? NonNegative}] := ArrayReshape[ArrayMaterialize[a], dims]
 
 ReshapeArray[a_ ? opaqueWrapperQ, dims : {___Integer ? NonNegative}, pad_] := ArrayReshape[ArrayMaterialize[a], dims, pad]
 
-ReshapeArray[a_ ? ArrayExplicitQ, dims : {___Integer ? NonNegative}] := ArrayReshape[a, dims]
+ReshapeArray[a_ ? arrayDataQ, dims : {___Integer ? NonNegative}] := ArrayReshape[a, dims]
 
-ReshapeArray[a_ ? ArrayExplicitQ, dims : {___Integer ? NonNegative}, pad_] := ArrayReshape[a, dims, pad]
+ReshapeArray[a_ ? arrayDataQ, dims : {___Integer ? NonNegative}, pad_] := ArrayReshape[a, dims, pad]
 
 ReshapeArray[a_ ? lazyContainerQ, dims : {___Integer ? NonNegative}] :=
     lazyStructuralOp[ArrayReshape[#, dims] &, a]
@@ -153,6 +162,9 @@ PadArray[a_NumericArray, spec_, padding : Repeated[_, {0, 1}]] := numericArrayLi
 PadArray[a_SparseArray, spec_, "ReflectedNegation"] :=
     Replace[ArrayPad[Normal[a], spec, "ReflectedNegation"], padded_List :> SparseArray[padded]]
 
+PadArray[a_ ? outsideContainerQ, spec_, padding : Repeated[_, {0, 1}]] :=
+    With[{data = containerData[a]}, PadArray[data, spec, padding] /; arrayDataQ[data]]
+
 (* ArrayPad on a QuantityArray degrades to a mixed List of Quantity elements
    and plain padding, so every wrapper (QuantityArray included) pads its
    materialized data. *)
@@ -160,9 +172,9 @@ PadArray[a_ ? wrapperExplicitQ, spec_] := ArrayPad[ArrayMaterialize[a], spec]
 
 PadArray[a_ ? wrapperExplicitQ, spec_, padding_] := ArrayPad[ArrayMaterialize[a], spec, padding]
 
-PadArray[a_ ? ArrayExplicitQ, spec_] := ArrayPad[a, spec]
+PadArray[a_ ? arrayDataQ, spec_] := ArrayPad[a, spec]
 
-PadArray[a_ ? ArrayExplicitQ, spec_, padding_] := ArrayPad[a, spec, padding]
+PadArray[a_ ? arrayDataQ, spec_, padding_] := ArrayPad[a, spec, padding]
 
 (* A lazy container pads the way it reshapes: through the head's
    lazy-preserving rebuild where it has one, and through ArrayMaterialize where

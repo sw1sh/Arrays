@@ -368,6 +368,16 @@ and a lazy operand is rebuilt through its head. A wrapper container
 `TensorProduct` has no evaluation on those heads, and a rank-0 operand is a
 factor of the same node, which `ArrayContract` multiplies in after contracting.
 
+A container that another package defines, and that says it computes for itself,
+is not materialized. The evaluator finds a definition attached to its head only
+where the container is an argument, which it is for `ArrayTranspose`,
+`ReshapeArray` and `ArrayMap` and is not inside the `TensorProduct` of a node.
+`ArrayContract` therefore asks for a contraction with `ArrayContractNative`,
+which has the operands as its arguments and states the contraction as a sum of
+products over numbered indices: a delta among the operands and a slot group are
+both identities between indices, so every node has that form, and it is the one
+that the `einsum` of a tensor library takes.
+
 A descriptor that keeps a shared axis on the output — batch matrix multiply,
 Hadamard, row and column scaling, a kept hyperedge — needs that axis carried
 rather than summed, which no slot group spells. It is a delta among the

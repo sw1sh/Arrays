@@ -81,14 +81,17 @@ VerificationTest[
     TestID -> "reshape-list-with-padding"
 ]
 
-(* ArrayReshape of a SparseArray to {0} takes down the kernel. *)
+(* ArrayReshape of a SparseArray to {0} takes down the kernel, as a call and
+   inside a deferred tree. *)
 VerificationTest[
     {
         ReshapeArray[$sparse, {0}],
         ReshapeArray[$sparse, {0}, 7],
+        ArrayMaterialize[Inactive[ArrayReshape][$sparse, {0}]],
+        ArrayMaterialize[ReshapeArray[Inactive[Transpose][$sparse, {2, 1}], {0}]],
         ArrayDimensions[ReshapeArray[$sparse, {2, 0}]]
     },
-    {{}, {}, {2, 0}},
+    {{}, {}, {}, {}, {2, 0}},
     TestID -> "reshape-sparse-to-no-elements"
 ]
 

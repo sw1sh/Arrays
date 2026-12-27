@@ -5,6 +5,7 @@ PackageScope[indexExecutePlan]
 PackageScope[indexExecuteReduction]
 PackageScope[indexExecuteApplication]
 PackageScope[indexNativeOperands]
+PackageScope[indexContainerData]
 
 
 (* === the lowered expression ===
@@ -193,7 +194,38 @@ indexStepExpression[step : KeyValuePattern["Step" -> "Contract"], ins : {__Hold}
         ]
     ]
 
-indexStepExpression[step_, ins_, inactive_, _List] := indexStepExpression[step, ins, inactive]
+(* The plan of a container of another package differs in one point.  A package
+   whose tensors have no rank 0 holds a scalar as one element of rank 1, so a
+   register the plan counts no level for may come with one, and every slot after
+   it would be off by one.  A step that reads a register of rank 0 is therefore
+   the contraction of its factors with their planned ranks beside them, and the
+   levels a scalar brought are summed with the rest: ArrayContract in every case,
+   a product of scalars and a broadcast being contractions with no group. *)
+indexStepExpression[step_, ins : {__Hold}, "Outside", ranks_List] /; MemberQ[ranks, 0] := With[
+    {factors = indexStepFactors[step, ins, ranks]},
+    indexHoldApply[indexScalarContract, Join[Map[indexHeldValue, {factors[[All, 2]], Lookup[step, "Groups", {}]}], factors[[All, 1]]]]
+]
+
+indexStepExpression[step_, ins_, inactive_, _List] := indexStepExpression[step, ins, TrueQ[inactive]]
+
+(* the factors of the node a step stands for, each with its planned rank *)
+indexStepFactors[step_, ins_, ranks_] := Join[
+    Map[{indexDeltaExpression[#, False], Length[#]} &, Lookup[step, "Deltas", {}]],
+    Transpose[{ins, ranks}],
+    Map[{indexOnesExpression[#], 1} &, Switch[step["Step"], "Reshape", step["Dimensions"], "Broadcast", step["Sizes"], _, {}]],
+    Map[{indexHeldValue[#], 0} &, Lookup[{step}, "Scale", Nothing]]
+]
+
+indexScalarContract[ranks_List, groups_List, factors__] := Module[{actual, levels, offsets, slots},
+    actual = MapThread[If[#2 === 0 && outsideContainerQ[#1], ArrayRank[#1], #2] &, {{factors}, ranks}];
+    offsets = Most[Prepend[Accumulate[actual], 0]];
+    levels = MapThread[#1 + Range[#2] &, {offsets, actual}];
+    slots = Catenate[Pick[levels, Positive /@ ranks]];
+    Developer`ToPackedArray @ ArrayContract[
+        Inactive[TensorProduct][factors],
+        Join[List /@ Catenate[Pick[levels, ranks, 0]], Map[slots[[#]] &, groups]]
+    ]
+]
 
 
 (* Registers 1 .. n hold the operands as given and each step writes one fresh
@@ -217,7 +249,7 @@ indexStepExpression[step_, ins_, inactive_, _List] := indexStepExpression[step, 
    operand dimensions and each step's own, since the inactive contraction writes
    its scalar operands apart from the rest. *)
 
-indexPlanExpression[plan_Association, inactive_ : False] := Module[{registers = <||>, ranks = <||>},
+indexPlanExpression[plan_Association, mode_ : False] := Module[{registers = <||>, ranks = <||>},
     Do[
         registers[k] = indexSlotExpression[k];
         ranks[k] = Length[plan["InputDimensions"][[k]]],
@@ -225,7 +257,7 @@ indexPlanExpression[plan_Association, inactive_ : False] := Module[{registers = 
     ];
     Do[
         registers[step["Output"]] = indexStepExpression[
-            step, Lookup[registers, step["Inputs"]], TrueQ[inactive], Lookup[ranks, step["Inputs"]]
+            step, Lookup[registers, step["Inputs"]], mode, Lookup[ranks, step["Inputs"]]
         ];
         ranks[step["Output"]] = Length[step["Dimensions"]],
         {step, plan["Steps"]}
@@ -265,13 +297,29 @@ indexPlanExpression[plan_Association, inactive_ : False] := Module[{registers = 
    materialized: it has a value and merely defers computing it, and its tier
    reads Lazy with no head to rebuild through, so a step would otherwise expand
    it per scalar.  An inactive result keeps such a tree as a leaf instead, the
-   tree it builds being deferred too. *)
+   tree it builds being deferred too.
+
+   A container of another package that computes for itself is passed on as it is
+   as well: every step is a function the package can define for it, and one it
+   does not define runs on the materialized array from that step on.  A
+   GPUArray, which has no array of rank 3, could not go through a plan so.  Any
+   other container of another package is its elements from the start. *)
+
+indexNativeOperand[a_ ? outsideNativeQ, _] := a
+
+indexNativeOperand[a_ ? outsideContainerQ, inactive_] := indexNativeOperand[indexContainerData[a], inactive]
 
 indexNativeOperand[a_ ? opaqueWrapperQ, _] := ArrayMaterialize[a]
 
 indexNativeOperand[a_ ? deferredTreeQ, inactive_] := If[TrueQ[inactive], a, ArrayMaterialize[a]]
 
 indexNativeOperand[a_, _] := If[! ArrayExplicitQ[a] || ArrayQ[a], a, ArrayMaterialize[a]]
+
+(* The elements of a container of another package, or the end of the call that
+   needs them: the message is the one of the failure, given once. *)
+indexContainerData[a_] := With[{data = Quiet[containerData[a], ArrayMaterialize::nodata]},
+    If[MissingQ[data], indexFail[ArrayMaterialize, "nodata", {a}, <|"Operand" -> a|>], data]
+]
 
 (* === units are carried, not computed ===
 
@@ -344,7 +392,8 @@ indexNativeOperands[plan_Association, arrays_List, inactive_ : False] := Module[
     operands
 ]
 
-indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{operands = indexNativeOperands[plan, arrays, inactive], magnitudes, units},
+indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[
+    {operands = indexNativeOperands[plan, arrays, inactive], magnitudes, units, result},
     If[ TrueQ[inactive], Return[indexPlanExpression[plan, True] @@ operands, Module]];
     {magnitudes, units} = unitsOff[operands];
     If[ units =!= {} && AnyTrue[operands, ArraySymbolicQ[#] || ArrayLazyQ[#] &], {magnitudes, units} = {operands, {}}];
@@ -354,7 +403,8 @@ indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{op
        carries a Slot is left alone; it also takes any number of arguments
        silently, which is why the count check above stands in front rather than
        here - too few operands would leave a slot standing in the result. *)
-    unitsOn[indexPlanExpression[plan] @@ magnitudes, units]
+    result = indexPlanExpression[plan, If[AnyTrue[magnitudes, outsideContainerQ], "Outside", False]] @@ magnitudes;
+    unitsOn[result, units, 1, Length[plan["OutputDimensions"]]]
 ]
 
 
@@ -370,10 +420,10 @@ indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[{op
 
 indexExplicitOperands[sym_Symbol, f_, operands_List] := MapIndexed[
     Function[{operand, position},
-        If[ ! ArrayContainerQ[operand] || ArrayExplicitQ[operand],
+        If[ ! ArrayContainerQ[operand] || ArrayExplicitQ[operand] && ! outsideContainerQ[operand],
             operand,
-            With[{explicit = ArrayMaterialize[operand]},
-                If[ ArrayExplicitQ[explicit],
+            With[{explicit = If[outsideContainerQ[operand], indexContainerData[operand], ArrayMaterialize[operand]]},
+                If[ ArrayExplicitQ[explicit] && ! outsideContainerQ[explicit],
                     explicit,
                     indexFail[sym, "tier", {First[position], f}, <|"Operand" -> First[position]|>]
                 ]

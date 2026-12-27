@@ -7,7 +7,7 @@ URI: Wolfram/Arrays/ref/ArrayIndexContract
 Keywords: [index notation, einsum, tensor contraction, trace, hyperedge, batch matrix product, quantity array]
 SeeAlso: [ArrayIndexTransform, ArrayIndexReduce, ArrayIndexApply, ArrayIndexPattern, ArrayIndexPlan, ArrayContract, ArrayTranspose, ArrayMaterialize, ArrayTier, ArrayUnify]
 RelatedGuides: [Arrays]
-RelatedTutorials: [IndexNotation]
+RelatedTutorials: [IndexNotation, ExtendingContainers]
 ---
 
 ## Usage
@@ -29,6 +29,7 @@ RelatedTutorials: [IndexNotation]
 - With no output shape written the output is the axes occurring exactly once, in first-occurrence order rather than sorted; [ArrayIndexPattern]() owns the `"DefaultOutput"` rule and the difference between an empty output side and a missing one.
 - The steps keep the container they are handed: a [SparseArray]() and a packed array come back as themselves whatever steps the descriptor emits, a batch index included.
 - The contraction step is lowered to [ArrayContract]() over the inactive [TensorProduct]() of its operands, which contracts them against each other without ever building that product; a rank-0 operand is a factor of the same node.
+- A container of another package for which [ArrayComputeNativeQ]() gives `True` is contracted by the definition of [ArrayContractNative]() that the package has for it.
 - With the sum-of-products combiner every step is linear in its operands, so the unit of a [QuantityArray]() is lifted off it, the steps run on the magnitudes, and the product of the units goes back on the result.
 - The result is a [QuantityArray]() in the product unit whatever steps the descriptor emits, an ordinary [Quantity]() where the result is rank 0 and there is no [QuantityArray]() to build, and an unwrapped array where the units cancel.
 - The units are multiplied as expressions and the magnitudes are left as they stand, which is how [Dot]() multiplies two [QuantityArray]()s: hours against kilometers per second are not converted into one another, and a degree Celsius is not measured from absolute zero.

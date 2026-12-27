@@ -7,6 +7,7 @@ URI: Wolfram/Arrays/ref/ArrayExplicitQ
 Keywords: [explicit array, array container, predicate, wrapper container, sparse array]
 SeeAlso: [ArrayContainerQ, ArrayLazyQ, ArraySymbolicQ, ArrayComputeNativeQ, ArrayMaterialize, ArrayExplicitValues, ArrayNumericQ, ArrayTier]
 RelatedGuides: [Arrays]
+RelatedTutorials: [ExtendingContainers]
 ---
 
 ## Usage
@@ -20,6 +21,7 @@ RelatedGuides: [Arrays]
 - Wrapper containers are admitted under a shape-based criterion: the shape is introspectable without materializing and a materialization path exists ([ArrayMaterialize]()); compute-nativeness is a per-head capability flag ([ArrayComputeNativeQ]()), not an admission gate.
 - `DataStructure` containers are recognized by store type and are rank-1 only: "DynamicArray" and "FixedArray" stores qualify, other stores such as "LinkedList" do not; the handles have reference semantics, so every ingest path snapshots immediately.
 - An array-valued `InterpolatingFunction` applied to all-numeric arguments evaluates to an explicit (typically packed) array, so [ArrayExplicitQ]() gives True there while [ArrayLazyQ]() gives False.
+- An array type of another package is an explicit container if the package gives its head definitions of [ArrayExplicitQ](), [ArrayDimensions]() and [ArrayMaterialize]().
 - [ArrayExplicitQ]() gives False for lazy and symbolic containers and for any non-container expression, including ragged lists and `Association`.
 
 ## Basic Examples

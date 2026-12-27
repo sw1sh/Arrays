@@ -7,6 +7,7 @@ URI: Wolfram/Arrays/ref/ArrayContainerQ
 Keywords: [array container, predicate, explicit array, lazy array, symbolic array]
 SeeAlso: [ArrayExplicitQ, ArrayLazyQ, ArraySymbolicQ, ArrayComputeNativeQ, ArrayDimensions, ArrayRank, ArrayMaterialize, ArrayObject, ArrayTier]
 RelatedGuides: [Arrays]
+RelatedTutorials: [ExtendingContainers]
 ---
 
 ## Usage
@@ -17,6 +18,7 @@ RelatedGuides: [Arrays]
 
 - [ArrayContainerQ]() is the top-level admission predicate of the container hierarchy: it is equivalent to <code>[ArrayExplicitQ]()[*a*] || [ArrayLazyQ]()[*a*] || [ArraySymbolicQ]()[*a*]</code>.
 - Explicit containers store their elements: `SparseArray`, packed or plain `List` arrays, `NumericArray`, structured arrays such as `SymmetrizedArray`, and the wrapper containers `QuantityArray`, `TabularColumn`, `Tabular`, `Dataset`, `ByteArray`, `EventSeries` and `DataStructure` array stores.
+- An array type of another package is an explicit container if the package gives its head definitions of [ArrayExplicitQ](), [ArrayDimensions]() and [ArrayMaterialize]().
 - Lazy containers are inert array-valued expressions whose head is registered in the lazy tier: an array-valued [InterpolatingFunction](), applied to a non-numeric argument or unapplied over a single input coordinate, a fully applied array-valued [ParametricFunction](), an unapplied array-valued [Function](), an array-valued [Piecewise](), and a source [NetGraph]() or [NetChain](). A scalar-valued [InterpolatingFunction]() is not a container in either form. A deferred structural tree, one whose leaves are all explicit containers, the form a tensor-network contraction returns unactivated, is a lazy container as well: it has no registered head, but it has a value and merely defers computing it.
 - Symbolic containers are `VectorSymbol`, `MatrixSymbol` and `ArraySymbol` objects, atomic symbols registered in `$Assumptions` as elements of `Vectors`, `Matrices` or `Arrays`, and structural trees that carry a symbolic container at any depth.
 - Recognizing an unapplied [Function]() evaluates its body, since its shape comes from a probe; an [ArrayDeclareShape]() declaration is consulted first and skips the probes.

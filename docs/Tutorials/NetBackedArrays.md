@@ -240,6 +240,16 @@ ArrayMaterialize[ReshapeArray[net, {3, 2}]]
 
 ---
 
+So is padding by amounts given for every level:
+
+```wl
+ArrayMaterialize[PadArray[net, {{0, 1}, {0, 0}}]]
+```
+
+<!-- => {{1., 2., 3.}, {4., 5., 6.}, {0., 0., 0.}} -->
+
+---
+
 Operations compose without ever running the net, so a chain of them is one net
 evaluated once at the end:
 
@@ -261,13 +271,13 @@ ArrayPart[net, {2, 3}]
 
 ---
 
-Contracting the two indices traces the array:
+Contracting reads the elements too, here for the sums of the rows:
 
 ```wl
-ArrayContract[net, {{1, 2}}]
+ArrayContract[net, {{2}}]
 ```
 
-<!-- => 6. -->
+<!-- => {6., 15.} -->
 
 ## Contracting a Tensor Network to a Net
 
@@ -393,13 +403,13 @@ ArrayConjugate[net]
 
 ---
 
-Padding has no net form and no materializing fallback, so it returns unevaluated:
+Padding by one number for all sides does not compile either, so the array is materialized and padded:
 
 ```wl
-PadArray[net, {3, 4}]
+PadArray[net, 1]
 ```
 
-<!-- => PadArray[NetGraph[...], {3, 4}], returned unchanged -->
+<!-- => {{0, 0, 0, 0, 0}, {0, 1., 2., 3., 0}, {0, 4., 5., 6., 0}, {0, 0, 0, 0, 0}} -->
 
 ---
 

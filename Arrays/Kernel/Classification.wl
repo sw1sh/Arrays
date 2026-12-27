@@ -11,6 +11,12 @@ PackageExport[ArrayComputeNativeQ]
 PackageScope[wrapperExplicitQ]
 PackageScope[opaqueWrapperQ]
 
+(* A container another package defines, and one that keeps its form through a
+   contraction and the steps of an index operation. *)
+PackageScope[outsideContainerQ]
+PackageScope[outsideNativeQ]
+PackageScope[arrayDataQ]
+
 (* Symbolic-tier vocabulary.  These are spliced into a definition left-hand side
    only below, after the assignment that binds them; an alias spliced into a
    left-hand side in ANOTHER file would have to be bound before that file loads,
@@ -35,13 +41,13 @@ PackageScope[operandSetQ]
 
 ArrayContainerQ::usage = "ArrayContainerQ[a] gives True if a is a supported array container of any tier: explicit, lazy parametric, or symbolic."
 
-ArrayExplicitQ::usage = "ArrayExplicitQ[a] gives True if a is an explicit array container: SparseArray, packed or plain List array, NumericArray, GPUArray, a structured array such as SymmetrizedArray, or a shape-introspectable wrapper container: QuantityArray, TabularColumn, Tabular, Dataset, ByteArray, EventSeries, or a DataStructure array store (\"DynamicArray\" or \"FixedArray\")."
+ArrayExplicitQ::usage = "ArrayExplicitQ[a] gives True if a is an explicit array container: SparseArray, packed or plain List array, NumericArray, GPUArray, a structured array such as SymmetrizedArray, or a shape-introspectable wrapper container: QuantityArray, TabularColumn, Tabular, Dataset, ByteArray, EventSeries, or a DataStructure array store (\"DynamicArray\" or \"FixedArray\"). A package makes an array type of its own an explicit container by giving its head definitions of ArrayExplicitQ, ArrayDimensions and ArrayMaterialize."
 
 ArrayLazyQ::usage = "ArrayLazyQ[a] gives True if a is a lazy parametric array container: an inert array-valued expression whose head is registered in the lazy tier. The registered heads are an array-valued InterpolatingFunction (the bare object when it interpolates over a single input coordinate, whose elements are its unapplied component interpolants - a scalar-valued or a multivariate bare object is not a container - and any applied form with at least one non-numeric argument), a fully applied array-valued ParametricFunction pf[params][t] with at least one non-numeric argument, an unapplied array-valued Function whose shape an ArrayDeclareShape declaration, a formal-symbol probe or a numeric probe settles, an array-valued Piecewise whose branch values and default are arrays of one shape, and a source NetGraph or NetChain - one with no open input ports, whose output port reports a positive integer dimension list and whose value is net[]. A structural tree whose leaves are all explicit containers, the deferred form a tensor-network contraction returns unactivated, is lazy as well: it has no registered head, but it has a value and merely defers computing it. Exact numeric arguments such as Pi or 1/2 evaluate an applied form, so only non-numeric arguments stay lazy. Recognizing an unapplied Function EVALUATES it: with no declared shape its body is run at formal symbols and, failing that, at a random point in {0, 1}, so a Function with side effects or an expensive body should be given a shape with ArrayDeclareShape, which is consulted first and skips both probes."
 
 ArraySymbolicQ::usage = "ArraySymbolicQ[a] gives True if a is a symbolic array container: VectorSymbol, MatrixSymbol, ArraySymbol, an atomic symbol registered in $Assumptions as an element of Vectors, Matrices or Arrays, or a structural tree whose nodes are Inactive[D], Transpose, Inactive[TensorProduct], Plus, TensorContract, ArrayContract, Dot, ArrayDot or ArrayReshape and which carries a symbolic container at any depth. A tree over explicit containers alone, the deferred form a tensor-network contraction returns unactivated, has a value and merely defers computing it, so it is a lazy container rather than a symbolic one. Recognizing a structural tree never probes the lazy tier, so it cannot evaluate a Function leaf."
 
-ArrayComputeNativeQ::usage = "ArrayComputeNativeQ[a] gives True if an explicit array container computes natively without materializing: SparseArray, packed or plain List arrays, QuantityArray, TabularColumn and GPUArray, whose arithmetic and Dot run on the device; storage-only containers (NumericArray, structured arrays such as SymmetrizedArray, Tabular, Dataset, ByteArray, EventSeries, DataStructure stores) give False, as do lazy and symbolic containers."
+ArrayComputeNativeQ::usage = "ArrayComputeNativeQ[a] gives True if an explicit array container computes natively without materializing: SparseArray, packed or plain List arrays, QuantityArray, TabularColumn and GPUArray, whose arithmetic and Dot run on the device; storage-only containers (NumericArray, structured arrays such as SymmetrizedArray, Tabular, Dataset, ByteArray, EventSeries, DataStructure stores) give False, as do lazy and symbolic containers. A container of another package gives False unless the package defines it to be True: the index functions then keep the container as it is, and a contraction is asked for with ArrayContractNative."
 
 
 (* Explicit tier: SparseArray, packed and plain List arrays, and structured
@@ -77,6 +83,46 @@ wrapperExplicitQ[a_ByteArray] := ByteArrayQ[a]
    The handles have reference semantics (copies alias the same store), so
    every ingest path snapshots immediately: see ArrayMaterialize. *)
 wrapperExplicitQ[ds_DataStructure] := DataStructureQ[ds] && MatchQ[ds, DataStructure["DynamicArray" | "FixedArray", ___]]
+
+(* === containers of other packages ===
+
+   A package makes an array expression of its own a container by giving the
+   functions here definitions attached to its head: UpValues for ArrayExplicitQ,
+   ArrayDimensions and ArrayMaterialize, or Normal, are what it needs.  Nothing
+   in this paclet names such a head.  An UpValue is tried before any definition
+   here, so each further operation the package defines is its own, and one it
+   does not define, or whose condition fails, arrives at the clauses of this
+   paclet.
+
+   What those clauses have to know is that the expression is opaque.  Part,
+   Flatten, Transpose and TensorContract act on the arguments of an expression
+   they do not know, which are a handle and no elements, and what comes back can
+   look like an answer: the first part of tensor[7] is 7.  An operation on an
+   outside container is therefore the same operation on its elements, which
+   containerData reads, and is left as it is where there are none.
+
+   The heads spelled out are the ones this paclet answers for itself.  Any other
+   expression is outside when it is explicit and not an array the kernel stores:
+   those are atoms for which ArrayQ holds, and a package that gives ArrayQ on
+   its own head has not made TensorContract able to read it. *)
+
+outsideContainerQ[
+    _List | _SparseArray | _NumericArray | _GPUArray | _ArrayObject | _QuantityArray | _TabularColumn | _Tabular |
+        _Dataset | _ByteArray | _EventSeries | _DataStructure |
+        _SymbolicIdentityArray | _SymbolicDeltaProductArray | _SymbolicZerosArray | _SymbolicOnesArray
+] := False
+
+outsideContainerQ[a_] := TrueQ[ArrayExplicitQ[a]] && ! arrayAtomQ[a]
+
+outsideNativeQ[a_] := outsideContainerQ[a] && TrueQ[ArrayComputeNativeQ[a]]
+
+(* An explicit array of this paclet or of the kernel, which every operation has
+   its own rules for: no container of another package, and no handle to one. *)
+arrayDataQ[a : _List | _SparseArray | _NumericArray] := ArrayExplicitQ[a]
+
+arrayDataQ[_ArrayObject] := False
+
+arrayDataQ[a_] := ArrayExplicitQ[a] && ! outsideContainerQ[a]
 
 wrapperExplicitQ[___] := False
 

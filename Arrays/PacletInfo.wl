@@ -28,6 +28,7 @@ PacletObject[
           "Wolfram`Arrays`ArrayConjugate",
           "Wolfram`Arrays`ArrayContainerQ",
           "Wolfram`Arrays`ArrayContract",
+          "Wolfram`Arrays`ArrayContractNative",
           "Wolfram`Arrays`ArrayDeclareShape",
           "Wolfram`Arrays`ArrayDimensions",
           "Wolfram`Arrays`ArrayElementDomain",

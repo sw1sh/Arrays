@@ -338,6 +338,32 @@ VerificationTest[
     TestID -> "accessors-materialize-scales-by-a-fully-contracted-factor"
 ]
 
+(* A leaf that is an array here and not to the kernel is materialized before the
+   kernel's own operations see it, under every node of a deferred tree. *)
+VerificationTest[
+    With[{m = {{1., 2.}, {3., 4.}}, nodes = {
+        Inactive[TensorContract][Inactive[TensorProduct][#1, #2], {{2, 3}}] &,
+        Inactive[ArrayContract][Inactive[TensorProduct][#1, #2], {{2, 3}}] &,
+        Inactive[TensorContract][#1, {{1, 2}}] &,
+        Inactive[Dot][#1, #2] &,
+        Inactive[ArrayDot][#1, #2, {{2, 1}}] &,
+        Inactive[TensorProduct][#1, #2] &,
+        Inactive[Transpose][#1, {2, 1}] &,
+        Inactive[ArrayReshape][#1, {4}] &,
+        Inactive[TensorContract][Inactive[TensorProduct][Inactive[Transpose][#1, {2, 1}], #2], {{2, 3}}] &,
+        Inactive[Transpose][Inactive[TensorContract][Inactive[TensorProduct][#1, #2], {{2, 3}}], {2, 1}] &,
+        Inactive[TensorContract][Inactive[TensorProduct][Inactive[Dot][#1, #2], #1], {{1, 3}, {2, 4}}] &
+    }},
+        Outer[
+            Function[{leaf, node}, With[{value = ArrayMaterialize[node[leaf[m], m]]}, If[ArrayContainerQ[value], ArrayMaterialize[value], value] === ArrayMaterialize[node[m, m]]]],
+            {NumericArray, Dataset, Tabular, ArrayObject},
+            nodes
+        ]
+    ],
+    ConstantArray[True, {4, 11}],
+    TestID -> "accessors-materialize-a-tree-over-containers-the-kernel-does-not-read"
+]
+
 (* A leafless symbolic container has no values, so it stands for itself. *)
 VerificationTest[
     Map[ArrayMaterialize[#] === # &, {$mat, $tensorProduct}],

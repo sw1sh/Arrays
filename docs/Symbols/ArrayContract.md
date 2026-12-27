@@ -5,8 +5,9 @@ Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayContract
 Keywords: [tensor contraction, trace, tensor product, operand set, array container, symbolic array, Kronecker delta, identity, batch index]
-SeeAlso: [ArrayTranspose, ArrayPart, SimplifyArray, ArrayDimensions, ArrayMaterialize, ArraySymbolicQ, ArrayContainerQ, ArrayUnify, ArrayTier, ArrayIndexContract]
+SeeAlso: [ArrayTranspose, ArrayPart, SimplifyArray, ArrayDimensions, ArrayMaterialize, ArraySymbolicQ, ArrayContainerQ, ArrayUnify, ArrayTier, ArrayIndexContract, ArrayContractNative]
 RelatedGuides: [Arrays]
+RelatedTutorials: [ExtendingContainers]
 ---
 
 ## Usage
@@ -35,6 +36,7 @@ RelatedGuides: [Arrays]
 - An operand set carrying exactly one lazy container and no symbolic one is contracted against the value grid, the branch values or the body of that operand and stays lazy where its head supplies a lazy-preserving rebuild.
 - An operand set carrying several lazy containers, and a contraction that leaves no array at all, have no lazy form between them: every lazy operand is expanded per scalar and the contraction is explicit, giving an array, or for a full contraction a scalar, of expressions that substitute to the contracted values.
 - [TensorContract]() does not evaluate on the heads that are not [ArrayQ](), so a [NumericArray](), a [ByteArray](), a [Dataset](), a [Tabular]() and an [ArrayObject]() handle contract their materialized data, alone or as an operand of a node.
+- A container of another package for which [ArrayComputeNativeQ]() gives `True` is asked for the contraction with [ArrayContractNative](), and its elements are not read if it defines the contraction. Any other container of another package contracts its materialized data.
 - A [QuantityArray]() is contracted by its magnitudes, and its unit multiplies out of the contraction. The units of several operands are multiplied as expressions and not converted, as [Dot]() multiplies them.
 - An empty contraction <code>{}</code> gives *a* itself, via [SimplifyArray](); over a node of several operands it is their outer product.
 - If any dimension of *a*, or of any operand of a node, is 0, the result is the empty array `{}`.

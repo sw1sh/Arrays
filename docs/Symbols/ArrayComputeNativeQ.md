@@ -5,8 +5,9 @@ Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayComputeNativeQ
 Keywords: [compute native, capability flag, storage container, array container, predicate]
-SeeAlso: [ArrayContainerQ, ArrayExplicitQ, ArrayLazyQ, ArraySymbolicQ, ArrayMaterialize, ArrayPack, ArrayNumericQ]
+SeeAlso: [ArrayContainerQ, ArrayExplicitQ, ArrayLazyQ, ArraySymbolicQ, ArrayMaterialize, ArrayContractNative, ArrayPack, ArrayNumericQ]
 RelatedGuides: [Arrays]
+RelatedTutorials: [ExtendingContainers]
 ---
 
 ## Usage
@@ -30,10 +31,12 @@ RelatedGuides: [Arrays]
 | <code>Tabular</code>, <code>Dataset</code> | False |
 | <code>ByteArray</code>, <code>EventSeries</code> | False |
 | <code>DataStructure</code> stores | False |
+| array type of another package | the value that the package defines, otherwise False |
 
 - `EventSeries` does thread elementwise scalar arithmetic natively (adding a scalar stays an `EventSeries`), but it has no native `Dot`, so it gives False.
 - A plain `List` gives True only when it is an actual array (`ArrayQ`); a ragged list gives False.
 - Lazy and symbolic containers give False: a lazy container defers evaluation, and a symbolic container has no elements to compute with.
+- For a container of another package with the value True, the index functions keep the container as it is and use the operations that the package defines for it, and [ArrayContract]() asks it for contractions with [ArrayContractNative]().
 - Callers branch on the flag to decide between operating on the container in place and routing through [ArrayMaterialize]() first.
 
 ## Basic Examples

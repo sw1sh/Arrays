@@ -41,6 +41,21 @@ A descriptor is written in the einsum dialect, with named axes as above, or as W
 Language patterns, `{{i_, j_}, {j_, k_}} :> {{i, k}}`. `ArrayIndexPlan` solves one ahead
 of time, from the shapes alone.
 
+## Containers of other packages
+
+A package can make its own array type a container, by definitions attached to the type:
+
+```wl
+lowRank /: ArrayExplicitQ[lowRank[u_, v_]] := True
+lowRank /: ArrayDimensions[lowRank[u_, v_]] := {Length[u], Length[v]}
+lowRank /: ArrayMaterialize[lowRank[u_, v_]] := u . Transpose[v]
+```
+
+Every operation then works on it through its elements, and one the package also defines,
+such as `ArrayTranspose`, is done by the type itself. A type that computes contractions,
+as a tensor library does, defines `ArrayContractNative`, which gets the indices of the
+operands in the way an einsum does.
+
 ## Installation
 
 Published on the Wolfram Paclet Repository as

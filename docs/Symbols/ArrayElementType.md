@@ -7,6 +7,7 @@ URI: Wolfram/Arrays/ref/ArrayElementType
 Keywords: [element type, numeric type, numeric array type, column element type, element metadata]
 SeeAlso: [ArrayElementDomain, ArrayUnify, ArrayCoerce, ArrayTier, ArrayNumberQ, ArrayObject]
 RelatedGuides: [Arrays]
+RelatedTutorials: [ExtendingContainers]
 ---
 
 ## Usage
@@ -16,6 +17,7 @@ RelatedGuides: [Arrays]
 ## Details & Options
 
 - A [NumericArray]() gives its [NumericArrayType](), and a [TabularColumn]() its `"ElementType"`.
+- A container of another package gives the type that the package defines for it, by the name that a [NumericArray]() has for such elements. [ArrayElementDomain](), [ArrayNumericQ]() and [ArrayNumberQ]() then answer without reading the elements.
 - Every other container gives `Missing["NotApplicable"]` and describes its elements through [ArrayElementDomain]() instead.
 - A type name is a domain together with a machine precision: `"Integer64"`, `"UnsignedInteger8"`, `"Real32"` and `"ComplexReal64"` all map into the five domains of [ArrayElementDomain](), keeping their bit width. A column type that is not numeric, such as `"String"`, has a type but no domain.
 - [ArrayUnify]() gives the concrete type of a joined operand set as its `"ElementType"` key, where the join has one. A join with a symbolic or exact operand has a domain and no machine precision, and so no element type.

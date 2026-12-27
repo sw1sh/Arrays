@@ -171,6 +171,8 @@ indexDense[x_List] := x
 
 indexDense[x_SparseArray] := x
 
+indexDense[x_ ? outsideContainerQ] := indexDense[indexContainerData[x]]
+
 indexDense[x_] := If[ArrayContainerQ[x], ArrayMaterialize[x], x]
 
 (* One value per block is a list of them holding no array: a function that gives

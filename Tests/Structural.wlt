@@ -240,6 +240,21 @@ VerificationTest[
     TestID -> "structural-transpose-diagonal-of-quantities"
 ]
 
+(* The diagonal of a SparseArray that stores nothing on it is what Transpose takes
+   down the kernel over, in a deferred tree as well as at the call. *)
+VerificationTest[
+    With[{offDiagonal = SparseArray[{{1, 2} -> 3., {2, 1} -> 4.}, {2, 2}]},
+        {
+            ArrayDimensions[Inactive[Transpose][offDiagonal, {1, 1}]],
+            Normal[ArrayMaterialize[Inactive[Transpose][offDiagonal, {1, 1}]]],
+            ArrayMaterialize[Inactive[Dot][Inactive[Transpose][offDiagonal, {1, 1}], {1., 1.}]]
+        }
+    ],
+    {{2}, {0, 0}, 0},
+    SameTest -> (Most[#1] === Most[#2] && Last[#1] == Last[#2] &),
+    TestID -> "structural-transpose-deferred-sparse-diagonal"
+]
+
 (* An index acts on the first level that no index before it has settled, for every
    kind of index and in every container that has elements: a position after an
    All, a Span or a list of positions addresses the level after the kept one. *)

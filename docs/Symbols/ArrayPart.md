@@ -4,7 +4,7 @@ Name: ArrayPart
 Context: Wolfram`Arrays`
 Paclet: Wolfram/Arrays
 URI: Wolfram/Arrays/ref/ArrayPart
-Keywords: [part, slicing, indexing, symbolic array, array container]
+Keywords: [part, slicing, indexing, span, symbolic array, array container]
 SeeAlso: [ArrayTranspose, ArrayContract, ArrayDimensions, ArrayName, ArrayMaterialize, ArraySymbolicQ, ArrayContainerQ, ArrayLazyQ]
 RelatedGuides: [Arrays]
 ---
@@ -15,10 +15,13 @@ RelatedGuides: [Arrays]
 
 ## Details & Options
 
-- An index entry [All]() keeps the corresponding level.
+- An index $i_k$ is a position, [All](), a [Span]() or a list of positions, and the indices address the levels as they do in [Part](): a position drops its level, and any other index keeps it.
 - Explicit containers take parts through [Part](), so a [SparseArray]() slice stays a [SparseArray]() and a [QuantityArray]() slice keeps its wrapper.
-- Symbolic containers are sliced structurally, one index at a time, with the index applied to the container's name: a [MatrixSymbol]() row becomes a [VectorSymbol]() with the indexed name, a [VectorSymbol]() element becomes a rank-0 [ArraySymbol](), and an [ArraySymbol]() slice drops the indexed level, becoming a [MatrixSymbol]() when rank 2 remains.
-- A level kept with [All]() is recorded on the name as an empty application, so a column of <code>[MatrixSymbol]()["M", {2, 3}]</code> is <code>[VectorSymbol]()["M"[][2], {2}]</code>.
+- The part is the one of the array a container stands for. A row of a [Tabular]() is the list of its values, and an element of an [EventSeries]() is its value, where [Part]() gives a [TabularRow]() and the time beside the value.
+- Symbolic containers are sliced structurally, with each index applied to the container's name: a [MatrixSymbol]() row becomes a [VectorSymbol]() with the indexed name, a [VectorSymbol]() element becomes a rank-0 [ArraySymbol](), and an [ArraySymbol]() slice drops the indexed level, becoming a [MatrixSymbol]() when rank 2 remains.
+- Each level kept before an index is recorded on the name as an empty application, so a column of <code>[MatrixSymbol]()["M", {2, 3}]</code> is <code>[VectorSymbol]()["M"[][2], {2}]</code>.
+- A [Span]() or a list of positions leaves the number of positions it selects as the dimension of its level. Over a symbolic dimension the length of a [Span]() is known only where both its ends are positive integers.
+- A specification that names no part of a symbolic container, with an index too many or a position past the end, leaves the call unevaluated.
 - For an atomic symbol registered in `$Assumptions` as an element of [Matrices]() or [Arrays](), the symbol itself is returned and its `$Assumptions` entry is re-registered in place with the sliced dimensions.
 - A lazy container is sliced per scalar: a row of an unapplied [Function]() is an array of scalar [Function]() expressions, a row of an array-valued [Piecewise]() an array of scalar [Piecewise]() expressions, and a component of an array-valued [InterpolatingFunction]() application that component's own interpolation applied to the parameter; a component of the bare interpolating function is that interpolation unapplied.
 - A slice that leaves rank 0 is a scalar expression of the container's parameters rather than a container.
@@ -43,6 +46,16 @@ ArrayPart[{{1, 2}, {3, 4}}, {All, 2}]
 ```
 
 <!-- => {2, 4} -->
+
+---
+
+A [Span]() and a list of positions keep their levels too:
+
+```wl
+ArrayPart[{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}, {2 ;; 3, {1, 3}}]
+```
+
+<!-- => {{4, 6}, {7, 9}} -->
 
 ---
 
@@ -84,6 +97,16 @@ ArrayPart[QuantityArray[{{1., 2.}, {3., 4.}}, "Meters"], {1}]
 
 <!-- => QuantityArray of {1., 2.} meters -->
 
+---
+
+A row of a [Tabular]() is the list of its values:
+
+```wl
+ArrayPart[Tabular[{{1., 2.}, {3., 4.}}], {2}]
+```
+
+<!-- => {3., 4.} -->
+
 ### Symbolic containers
 
 A column of a symbolic matrix records the kept level as an empty application on the name:
@@ -123,6 +146,36 @@ ArrayPart[MatrixSymbol["M", {2, 3}], {1, 2}]
 ```
 
 <!-- => ArraySymbol["M"[1][2], {}, Reals] -->
+
+---
+
+The level kept in front stays in front of every later index:
+
+```wl
+ArrayPart[ArraySymbol["T", {2, 3, 4}], {All, 2, 3}]
+```
+
+<!-- => VectorSymbol["T"[][2][][3], 2, Reals] -->
+
+---
+
+A [Span]() keeps its level, with the number of positions it selects as the dimension:
+
+```wl
+ArrayPart[MatrixSymbol["M", {5, 3}], {2 ;; 4}]
+```
+
+<!-- => MatrixSymbol["M"[2 ;; 4], {3, 3}, Reals] -->
+
+---
+
+A dimension may be symbolic:
+
+```wl
+ArrayPart[MatrixSymbol["M", {n, m}], {All, 2}]
+```
+
+<!-- => VectorSymbol["M"[][2], n, Reals] -->
 
 ---
 
@@ -217,6 +270,16 @@ ArrayPart[{{1, 2}, {3, 4}}, {}]
 <!-- => {{1, 2}, {3, 4}} -->
 
 ## Possible Issues
+
+The length of a [Span]() that runs to the end of a symbolic dimension is not known, and the call is left unevaluated:
+
+```wl
+ArrayPart[MatrixSymbol["M", {n, m}], {2 ;;}]
+```
+
+<!-- => the call unchanged: ArrayPart[MatrixSymbol["M", {n, m}], {2 ;; All}] -->
+
+---
 
 Plain [Part]() indexes the inert expression of a lazy container rather than the array it stands for, giving its argument:
 

@@ -19,7 +19,9 @@ RelatedGuides: [Arrays]
 
 - *dims* must be a list of non-negative integers.
 - Explicit containers reshape through [ArrayReshape]() with its semantics: elements are taken in row-major order, excess elements are dropped, and missing elements are filled with 0 or with *pad*.
-- The container is preserved wherever [ArrayReshape]() preserves it: a [SparseArray]() stays sparse, a packed array stays packed, a [NumericArray]() stays a [NumericArray](), and a [QuantityArray]() keeps its wrapper.
+- *pad* is an element or one of the rules of [ArrayReshape](), such as `"Fixed"` or `"Periodic"`.
+- The container is preserved wherever [ArrayReshape]() preserves it: a [SparseArray]() stays sparse, a packed array stays packed, and a [QuantityArray]() keeps its wrapper.
+- A [NumericArray]() stays a [NumericArray]() of the same element type, also where elements are filled in. Where that type cannot hold *pad*, the result has a type that can, and is a list if no type can.
 - The remaining wrapper containers ([Tabular](), [Dataset](), [EventSeries](), ...) reshape their materialized data, losing the wrapper.
 - A lazy container reshapes the value array at every grid point and reinterpolates, staying lazy: an array-valued [InterpolatingFunction]() applied to a symbolic parameter gives another application, and the bare function gives another unapplied [InterpolatingFunction]().
 - Symbolic containers are not reshaped; [ReshapeArray]() stays unevaluated on them.
@@ -76,6 +78,14 @@ ReshapeArray[NumericArray[{{1., 0.}, {0., 2.}}], {4}]
 
 <!-- => NumericArray summary box: Real64, dimensions {4} -->
 
+Its element type stays where the reshape fills elements in:
+
+```wl
+ReshapeArray[NumericArray[{1, 2, 3}, "Integer8"], {2, 2}]
+```
+
+<!-- => NumericArray summary box: Integer8, dimensions {2, 2}; Normal gives {{1, 2}, {3, 0}} -->
+
 ---
 
 Excess elements are dropped:
@@ -95,6 +105,16 @@ ReshapeArray[{1, 2}, {4}, x]
 ```
 
 <!-- => {1, 2, x, x} -->
+
+---
+
+The padding can be a rule that takes elements from the array:
+
+```wl
+ReshapeArray[{1, 2, 3}, {5}, "Periodic"]
+```
+
+<!-- => {1, 2, 3, 1, 2} -->
 
 ### Wrapper containers
 

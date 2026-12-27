@@ -387,21 +387,15 @@ sharing operand into one frame and multiply elementwise - built the operands'
 outer product, 134MB for a batch of four 256x64 by 64x256 products whose result
 is 2MB, and had no form that keeps a symbolic operand inert.
 
-Two gaps in the existing primitives:
-
-- `ArrayPart` handles integer indices and `All`. A `Span` falls through to its
-  generic explicit clause and works there, but the symbolic clauses match on
-  the index too: `ArrayPart[ArraySymbol["a", {4}], {1 ;; 2}]` returns
-  `ArraySymbol["a"[1 ;; 2], {}]` — a rank-0 symbol where a length-2 vector was
-  asked for, with no message. `SliceStep` needs a span that is right on every
-  tier.
-- A non-additive `ReduceStep` has no tier-polymorphic form, and neither has a
-  function of blocks. Honest statement: **additive reductions and contractions
-  run on every tier; `Max`, `Variance` and friends require the explicit tier**.
-  A lazy operand materializes first, to expressions the function is evaluated
-  on, and a symbolic one is declined. Two applications are structural and keep
-  the tier: an elementwise `Times` is the contraction that ties the shared
-  axes, and an elementwise function of one operand is `ArrayMap`.
+`ArrayPart` takes a position, `All`, a `Span` or a list of positions at any level
+of any tier, which is what `SliceStep` needs. There is one gap in the existing
+primitives: a non-additive `ReduceStep` has no tier-polymorphic form, and neither has a
+function of blocks. Honest statement: **additive reductions and contractions
+run on every tier; `Max`, `Variance` and friends require the explicit tier**.
+A lazy operand materializes first, to expressions the function is evaluated
+on, and a symbolic one is declined. Two applications are structural and keep
+the tier: an elementwise `Times` is the contraction that ties the shared
+axes, and an elementwise function of one operand is `ArrayMap`.
 
 ### 7.4 Reducer lowerings worth carrying over
 
@@ -556,10 +550,6 @@ Three oracles, in increasing order of value:
 
 ## 13. Open questions
 
-- **`ArrayPart` spans.** `SliceStep` needs them, and today a `Span` is
-  mis-sliced by the symbolic clauses rather than declined (§7.3). Extend
-  `ArrayPart`, or add a sibling that takes `Span` and keep `ArrayPart`
-  index-only?
 - **Non-additive reduction off the explicit tier.** Materializing is the honest
   answer today. Is a symbolic `Inactive[ArrayReduce]` node worth teaching
   `ArrayDimensions` and `ArraySymbolicQ` about, so that `Max`-reductions can

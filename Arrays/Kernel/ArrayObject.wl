@@ -302,7 +302,7 @@ ArrayObject /: ArrayTranspose[obj_ArrayObject, perm_] := objectData[ArrayTranspo
 
 ArrayObject /: ArrayContract[obj_ArrayObject, c_] := objectData[ArrayContract[#, c] &, obj]
 
-ArrayObject /: ArrayPart[obj_ArrayObject, is_List, k___] := objectData[ArrayPart[#, is, k] &, obj]
+ArrayObject /: ArrayPart[obj_ArrayObject, is_List] := objectData[ArrayPart[#, is] &, obj]
 
 ArrayObject /: ArrayReplaceAll[obj_ArrayObject, rules_] := objectData[ArrayReplaceAll[#, rules] &, obj]
 

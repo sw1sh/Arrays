@@ -22,6 +22,7 @@ RelatedGuides: [Arrays]
 - The same bound-parameter treatment reaches an unapplied [Function]() carried inside an explicit container, such as the per-scalar expansion of a [Function]() container or a single element taken out of it. Plain [ReplaceAll]() would instead rewrite the parameter specification, producing a [Function]() whose parameter is a value.
 - Where the value of a lazy container is itself an atom the *rules* go through its entries: a [SparseArray]() stays one, and a [QuantityArray]() keeps its unit.
 - On a [SparseArray]() the *rules* map over the explicit values and the implicit (background) value, preserving the [SparseArray]() container.
+- On a [NumericArray]() the *rules* go through the elements. The result is a [NumericArray]() of the same element type, of another type if that one cannot hold the new numbers, and a list if they are not all numbers.
 - Structured atoms such as [SymmetrizedArray]() and [SymmetricMatrix]() materialize through [Normal]() before substitution, densifying, so the *rules* reach the elements; plain [ReplaceAll]() returns the atom with its elements untouched.
 - Wrapper containers ([QuantityArray](), [Tabular](), ...) substitute on their materialized data; for a [QuantityArray]() the *rules* see the magnitudes.
 - Any other container, including plain lists and symbolic containers, uses [ReplaceAll]() directly, so a rule can for example rename a [MatrixSymbol]().
@@ -94,6 +95,24 @@ ArrayReplaceAll[SymmetrizedArray[{{1, 2} -> a}, {2, 2}, Antisymmetric[{1, 2}]], 
 ```
 
 <!-- => {{0, 5}, {-5, 0}} -->
+
+---
+
+A [NumericArray]() keeps its element type:
+
+```wl
+ArrayReplaceAll[NumericArray[{1, 2, 3}, "Integer8"], 3 -> 5]
+```
+
+<!-- => NumericArray summary box: Integer8, dimensions {3}; Normal gives {1, 2, 5} -->
+
+With an element that is not a number the result is a list:
+
+```wl
+ArrayReplaceAll[NumericArray[{1, 2, 3}, "Integer8"], 3 -> x]
+```
+
+<!-- => {1, 2, x} -->
 
 ---
 

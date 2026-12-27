@@ -11,6 +11,7 @@ PackageExport[ArrayAllZeroQ]
 
 PackageScope[squareMatrixQ]
 PackageScope[setDimensions]
+PackageScope[permutationLevels]
 
 (* ArraySymbolicQ in Classification.wl decides symbolic-tier membership by
    whether a symbol has registered dimensions, so this probe is shared. *)
@@ -256,17 +257,42 @@ ArrayDimensions[Inactive[D][t_, {d_List, n : _Integer ? NonNegative : 1}]] :=
 
 ArrayDimensions[Inactive[D][t_, __]] := ArrayDimensions[t]
 
-(* Transpose reads its permutation in three spellings and takes {2, 1} when it
-   is omitted; the shape rule is shared so that the inactive form a lazy
+(* Transpose reads its permutation in four spellings: the list of the levels,
+   which may stop short of the last of them, m <-> n, Cycles, and a number of
+   places to rotate the levels by.  Everything here that has to know what a
+   permutation does reads it as the list of all the levels: the entry at a level
+   is the level it goes to.  A specification that names a level past the rank
+   gives a list longer than the rank, and one that is no permutation comes back
+   as it is, both for Transpose to decline. *)
+
+permutationLevels[perm : {___Integer}, rank_] := Join[perm, Max[perm, 0] + Range[rank - Length[perm]]]
+
+permutationLevels[(m_Integer ? Positive) <-> (n_Integer ? Positive), rank_] :=
+    ReplacePart[Range[Max[rank, m, n]], {m -> n, n -> m}]
+
+permutationLevels[places_Integer, rank_] := Mod[Range[rank] + places, rank, 1]
+
+permutationLevels[perm_ ? PermutationCyclesQ, rank_] := PermutationList[perm, Max[rank, PermutationMax[perm]]]
+
+permutationLevels[perm_, _] := perm
+
+(* A list that sends two levels to one takes the diagonal over them, which needs
+   them to have one dimension.  Transpose takes {2, 1} when the permutation is
+   omitted, and the shape rule is shared so that the inactive form a lazy
    contraction emits cannot drift from the active one. *)
 
-transposeShape[dims_, perm : _Cycles | _List] := shapeFromOperands[{dims}, Permute[dims, perm]]
+transposeShape[dims_, perm_] := shapeFromOperands[{dims}, permutedShape[dims, permutationLevels[perm, Length[dims]]]]
 
-transposeShape[dims_, k_Integer] := shapeFromOperands[{dims}, RotateRight[dims, k]]
+permutedShape[dims_, levels_List] := Permute[dims, levels] /; DuplicateFreeQ[levels]
 
-transposeShape[dims_, m_Integer <-> n_Integer] := shapeFromOperands[{dims}, Permute[dims, Cycles[{{m, n}}]]]
+permutedShape[dims_, levels_List] := With[{merged = Lookup[PositionIndex[levels], Range[Max[levels]], {}]},
+    If[ Length[levels] === Length[dims] && AllTrue[merged, # =!= {} && SameQ @@ dims[[#]] &],
+        dims[[merged[[All, 1]]]],
+        {}
+    ]
+]
 
-transposeShape[___] := {}
+permutedShape[___] := {}
 
 ArrayDimensions[HoldPattern[IgnoringInactive[Transpose[t_]]]] := transposeShape[ArrayDimensions[t], {2, 1}]
 

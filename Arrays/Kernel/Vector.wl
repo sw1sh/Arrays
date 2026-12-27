@@ -4,11 +4,14 @@ PackageExport[ArrayVector]
 PackageExport[ReshapeArray]
 PackageExport[PadArray]
 
+(* Shared with ArrayConjugate in Structural.wl. *)
+PackageScope[numericArrayLike]
+
 ArrayVector::usage ="ArrayVector[a] flattens an explicit array container to a vector, using a raw CSR construction for a SparseArray of rank above 11; a lazy container stays lazy where its head supplies a lazy-preserving rebuild and materializes through ArrayMaterialize where it does not, as for a ParametricFunction; a deferred structural tree stays deferred, gaining an Inactive[ArrayReshape] node rather than being computed; a leafless symbolic array such as a MatrixSymbol has no elements to restructure and is left unevaluated; a rank-1 container of any tier passes through unchanged, as does a scalar - anything with no array structure, whether or not it is a number, since flattening one is the identity."
 
-ReshapeArray::usage = "ReshapeArray[a, dims] reshapes an explicit array container to the given dimensions, preserving the container where ArrayReshape does; a lazy container stays lazy where its head supplies a lazy-preserving rebuild and materializes through ArrayMaterialize where it does not, as for a ParametricFunction; a deferred structural tree stays deferred, gaining an Inactive[ArrayReshape] node rather than being computed; a leafless symbolic array is left unevaluated.\nReshapeArray[a, dims, pad] pads with pad when the reshape needs more elements."
+ReshapeArray::usage = "ReshapeArray[a, dims] reshapes an explicit array container to the given dimensions, preserving the container where ArrayReshape does; a lazy container stays lazy where its head supplies a lazy-preserving rebuild and materializes through ArrayMaterialize where it does not, as for a ParametricFunction; a deferred structural tree stays deferred, gaining an Inactive[ArrayReshape] node rather than being computed; a leafless symbolic array is left unevaluated.\nReshapeArray[a, dims, pad] pads with pad when the reshape needs more elements. A NumericArray keeps its element type wherever that type holds the padding."
 
-PadArray::usage = "PadArray[a, spec] pads an explicit array container with zeros according to spec, preserving the container where ArrayPad does; a NumericArray converts through Normal and re-wraps; a lazy container stays lazy where its head supplies a lazy-preserving rebuild and materializes through ArrayMaterialize where it does not, as for a ParametricFunction.\nPadArray[a, spec, padding] pads with the given padding."
+PadArray::usage = "PadArray[a, spec] pads an explicit array container with zeros according to spec, preserving the container where ArrayPad does; a NumericArray stays one, of the same element type wherever that type holds the padding; a lazy container stays lazy where its head supplies a lazy-preserving rebuild and materializes through ArrayMaterialize where it does not, as for a ParametricFunction.\nPadArray[a, spec, padding] pads with the given padding."
 
 
 (* === flatten to vector === *)
@@ -91,6 +94,36 @@ ArrayVector[a_ ? ArraySymbolicQ] /; ArrayRank[a] == 1 := a
 
 (* === reshape and pad (non-colliding System equivalents) === *)
 
+(* ArrayPad, Conjugate and an ArrayReshape that needs more elements do not take a
+   NumericArray, so its values go through them as a list and are held again as a
+   NumericArray of the same type.  NumericArray declines values its type cannot
+   hold rather than changing them: a padding outside the range of the type gives
+   an array of the type NumericArray picks, and one that is no number the list. *)
+numericArrayLike[a_NumericArray, data_] := With[{same = Quiet[NumericArray[data, NumericArrayType[a]]]},
+    If[ NumericArrayQ[same],
+        same,
+        With[{wider = Quiet[NumericArray[data]]}, If[NumericArrayQ[wider], wider, data]]
+    ]
+]
+
+ReshapeArray[a_NumericArray, dims : {___Integer ? NonNegative}, pad : Repeated[_, {0, 1}]] :=
+    If[ dims =!= {} && Times @@ dims === Times @@ Dimensions[a],
+        ArrayReshape[a, dims],
+        numericArrayLike[a, ArrayReshape[Normal[a], dims, pad]]
+    ]
+
+(* The kernel exits on ArrayReshape of a SparseArray to the dimensions {0}. *)
+ReshapeArray[_SparseArray, {0}, Repeated[_, {0, 1}]] := {}
+
+(* ArrayReshape reads the padding of a QuantityArray as a quantity, the name of a
+   rule for the padding included. *)
+ReshapeArray[a_QuantityArray, dims : {___Integer ? NonNegative}, rule_String] := With[{units = unitsOff[{a}]},
+    If[ Last[units] === {},
+        QuantityArray[ArrayReshape[Normal[a], dims, rule]],
+        unitsOn[ArrayReshape[First[First[units]], dims, rule], Last[units]]
+    ]
+]
+
 (* QuantityArray reshapes natively via ArrayReshape and keeps its wrapper on
    the generic clauses; the remaining wrappers reshape materialized data. *)
 ReshapeArray[a_ ? opaqueWrapperQ, dims : {___Integer ? NonNegative}] := ArrayReshape[ArrayMaterialize[a], dims]
@@ -114,12 +147,11 @@ ReshapeArray[a_ ? deferredTreeQ, dims : {___Integer ? NonNegative}, pad_] :=
     Inactive[ArrayReshape][a, dims, pad]
 
 
-(* ArrayPad does not support NumericArray, so it converts through Normal and
-   re-wraps, mirroring the ArrayConjugate NumericArray clause. *)
+PadArray[a_NumericArray, spec_, padding : Repeated[_, {0, 1}]] := numericArrayLike[a, ArrayPad[Normal[a], spec, padding]]
 
-PadArray[a_NumericArray, spec_] := NumericArray[ArrayPad[Normal[a], spec]]
-
-PadArray[a_NumericArray, spec_, padding_] := NumericArray[ArrayPad[Normal[a], spec, padding]]
+(* The kernel exits on ArrayPad of a SparseArray by this rule. *)
+PadArray[a_SparseArray, spec_, "ReflectedNegation"] :=
+    Replace[ArrayPad[Normal[a], spec, "ReflectedNegation"], padded_List :> SparseArray[padded]]
 
 (* ArrayPad on a QuantityArray degrades to a mixed List of Quantity elements
    and plain padding, so every wrapper (QuantityArray included) pads its

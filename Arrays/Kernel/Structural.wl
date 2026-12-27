@@ -13,11 +13,11 @@ PackageScope[deltaOperandQ]
 PackageScope[unitsOff]
 PackageScope[unitsOn]
 
-ArrayTranspose::usage = "ArrayTranspose[a, perm] transposes an array container by the given permutation, composing permutations of nested Transpose forms, and keeping symbolic containers in unevaluated form; a lazy container stays lazy where its head supplies a lazy-preserving rebuild (the value grid of an InterpolatingFunction, the branch values of a Piecewise, the body of a Function) and materializes through ArrayMaterialize where it does not, as for a ParametricFunction."
+ArrayTranspose::usage = "ArrayTranspose[a, perm] transposes an array container by the given permutation, in any form Transpose takes (a list of the levels, m <-> n, Cycles, or a number of places to rotate the levels by), composing permutations of nested Transpose forms, and keeping symbolic containers in unevaluated form; a lazy container stays lazy where its head supplies a lazy-preserving rebuild (the value grid of an InterpolatingFunction, the branch values of a Piecewise, the body of a Function) and materializes through ArrayMaterialize where it does not, as for a ParametricFunction."
 
 ArrayContract::usage = "ArrayContract[a, pairs] contracts the given index pairs of an array container, keeping symbolic containers in inactive TensorContract form; a lazy container contracts through its head's lazy-preserving rebuild and stays lazy, unless the contraction leaves no array at all. The pairs are slot groups: a group of two slots is an ordinary contraction, a group of one slot sums that slot, and a group of three or more is a generalized trace over the slots it names; every slot names a level the operands have and names it once, and a specification that does not is left as an inactive TensorContract node without the tensor product being built. A List argument is ONE array, whose own levels the pairs number, so ArrayContract[{{1, 2}, {3, 4}}, {{1, 2}}] is a trace, matching its SparseArray form; the equivalence holds for a List whose elements are not themselves array containers.\nArrayContract[Inactive[TensorProduct][a1, a2, ...], pairs] contracts an operand SET, the pairs numbering the levels of the operands concatenated. The operands are contracted against each other and the tensor product is never built, which is what keeps the containers: an all-SparseArray set gives a SparseArray, packed operands give a packed array, exact operands stay exact, and a QuantityArray set gives a QuantityArray carrying the product of the units. A contraction over a SparseArray with a non-zero background, and one over two structured atoms such as SymmetrizedArray, is dense, that being what contracting the operands pairwise gives; a node of ONE operand has no product to keep that operand out of and contracts it bare, so a single structured operand keeps its structure. A SymbolicDeltaProductArray, a SymbolicIdentityArray and a SymbolicOnesArray, bare or in a node whose other operands are explicit arrays and scalars, are contracted by identifying the indices they tie together and are never expanded: deltas alone give a delta, values that land on a diagonal of the output give a SparseArray, and otherwise the result is the contraction of the remaining operands, an index a delta ties across two of them while keeping a leg of its own being multiplied block by block rather than through their tensor product; a delta whose groups tie levels of different dimensions contracts through its dense form. A delta given inactive, as Inactive[SymbolicDeltaProductArray][...], is the delta it activates to, and leaves the packed arrays beside it packed where the evaluator unpacks them beside an active one. The container of a delta contraction is the one the kernel's arithmetic gives: a set mixing sparse and dense operands gives a SparseArray where nothing is summed between them and a dense array where something is, and a QuantityArray with a unit per column contracts as the array of its elements. A delta beside a lazy operand is kept for the lazy rebuild rather than expanded, and beside a symbolic one stays in the inert node. The result is a container of the tier ArrayUnify joins the operands to: explicit operands contract through the tensor product, a bare scalar among them being multiplied in after the contraction, which keeps a packed result packed, an operand set carrying a symbolic container gives a symbolic node, written with Inactive[TensorContract] where it holds a delta or a group that is not a pair, since the active TensorContract contracts by its own rule once the symbols have values and ArrayMaterialize is what contracts such a node, and one carrying exactly one lazy container and no symbolic one is contracted against the value grid, branch values or body of that operand and stays lazy where its head supplies a lazy-preserving rebuild. An operand set carrying SEVERAL lazy containers, and a contraction that leaves no array at all, have no lazy form between them: every lazy operand is expanded per scalar and the contraction is explicit, giving an array - or, for a full contraction, a scalar - of expressions that substitute to the contracted values. A NumericArray, a ByteArray, a Dataset, a Tabular and an ArrayObject handle among the operands are materialized first, TensorContract having no evaluation on those heads. A list that holds an array container and is not a list of plain Lists is an operand set given in place of a node, and is declined with a message naming the tensor-product spelling, since a List already means one array; a declined call is not an array container, so it has no tier and no dimensions, no accessor answers for it, and Normal of it is the call itself, its operands unconverted."
 
-ArrayPart::usage = "ArrayPart[a, {i1, i2, ...}] gives the part of an array container at the given indices, slicing symbolic containers structurally and expanding a lazy container per scalar first, since Part on an inert lazy form reaches the expression tree rather than the array; a deferred structural tree, whose leaves are all explicit, is activated first for the same reason, and a structural tree that carries a symbolic container is left unevaluated rather than sliced wrongly; All entries keep the corresponding level."
+ArrayPart::usage = "ArrayPart[a, {i1, i2, ...}] gives the part of an array container at the given indices, each a position, All, a Span or a list of positions, which address the levels as they do in Part: a position drops its level, and any other index keeps it. A symbolic container is sliced structurally, by its name; a lazy container is expanded per scalar first, since Part on an inert lazy form reaches the expression tree rather than the array; a deferred structural tree, whose leaves are all explicit, is activated first for the same reason, and a structural tree that carries a symbolic container is left unevaluated rather than sliced wrongly."
 
 SimplifyArray::usage = "SimplifyArray[a] removes trivial structural wrappers such as empty contractions, singleton tensor products and identity transposes from a symbolic array expression."
 
@@ -25,7 +25,7 @@ ArrayName::usage = "ArrayName[a] gives the name of a symbolic array container: t
 
 ArrayMap::usage = "ArrayMap[f, a] maps f over the deepest elements of an explicit array container, preserving SparseArray structure and repacking packed arrays where the result packs without coercion.\nArrayMap[f, a, level] maps at the given level, densifying a SparseArray when level is not its element level {-1} or {rank}. At element level a lazy container rebuilds and stays lazy where its head supplies a lazy-preserving rebuild; a head with no rebuild, such as a ParametricFunction, and any lazy container mapped off element level materialize through ArrayMaterialize, since a map that crosses index levels commutes with no rebuild. An InterpolatingFunction whose remapped value grid stops being numeric leaves ArrayMap unevaluated. A deferred structural tree, whose leaves are all explicit, is activated and f is mapped over its elements; a leafless symbolic container applies f to the whole container at element level; otherwise ArrayMap is left unevaluated."
 
-ArrayReplaceAll::usage = "ArrayReplaceAll[a, rules] applies rules to an array container: for a lazy container the whole expression is substituted at once, so substituting all parameters evaluates the array-valued function a single time, and a SparseArray or a QuantityArray that is its value keeps its head; a Function is the exception in form only, since its parameters are bound rather than free - a rule keyed on every parameter applies the Function, again a single whole-array evaluation, a rule keyed on only some of them curries and gives a Function of the parameters that are still free, and the remaining rules rewrite the free symbols of its body; the same bound-parameter treatment reaches an unapplied Function carried INSIDE an explicit container, such as the per-scalar expansion of a Function container or one element of it, which a plain ReplaceAll would rewrite into Function[0.5, ...]; for a SparseArray the rules map over the explicit values; a structured atom such as SymmetrizedArray or a wrapper container materializes first, since ReplaceAll does not penetrate such atoms; any other container uses ReplaceAll."
+ArrayReplaceAll::usage = "ArrayReplaceAll[a, rules] applies rules to an array container: for a lazy container the whole expression is substituted at once, so substituting all parameters evaluates the array-valued function a single time, and a SparseArray or a QuantityArray that is its value keeps its head; a Function is the exception in form only, since its parameters are bound rather than free - a rule keyed on every parameter applies the Function, again a single whole-array evaluation, a rule keyed on only some of them curries and gives a Function of the parameters that are still free, and the remaining rules rewrite the free symbols of its body; the same bound-parameter treatment reaches an unapplied Function carried INSIDE an explicit container, such as the per-scalar expansion of a Function container or one element of it, which a plain ReplaceAll would rewrite into Function[0.5, ...]; for a SparseArray the rules map over the explicit values; for a NumericArray they go through the elements, held again in the same element type where it can hold them; a structured atom such as SymmetrizedArray or a wrapper container materializes first, since ReplaceAll does not penetrate such atoms; any other container uses ReplaceAll."
 
 ArrayConjugate::usage = "ArrayConjugate[a] conjugates an array container, preserving SparseArray, packed and NumericArray containers, keeping a lazy container lazy where its head supplies a lazy-preserving rebuild and materializing it where it does not, and keeping symbolic containers in unevaluated form."
 
@@ -53,45 +53,141 @@ ArrayName[___] := None
 (* setDimensions lives in Shape.wl: re-registering an atomic symbol is a shape
    operation on its $Assumptions entry. *)
 
+(* === parts ===
+
+   An index acts on the first level that no index before it has settled, as in
+   Part: a position drops its level, and All, a Span or a list of positions keeps
+   it and hands the next index the level after.  An array takes all its indices
+   in one call of Part, which is what counts the levels. *)
+
+keptIndexQ[i_] := MatchQ[i, All | _Span | _List]
+
+ArrayPart[a_, {}] := a
+
+ArrayPart[a : _List | _SparseArray, is : {__}] := Part[a, ##] & @@ is
+
 (* Part on an inert lazy form reaches the expression TREE, not the array:
    ifn[t][[1]] gives t, a Piecewise indexes its own branch list, and an
    unapplied Function hands back its parameter symbol.  A lazy container is
    therefore expanded per scalar first, and the part is taken of that explicit
-   array of scalar lazy expressions. *)
-ArrayPart[a_ ? lazyContainerQ, is : {__}, k_ : 0] := ArrayPart[ArrayMaterialize[a], is, k]
+   array of scalar lazy expressions.
 
-(* Part on a structural tree reaches the expression TREE for the same reason:
+   Part on a structural tree reaches the expression TREE for the same reason:
    the first part of Inactive[TensorContract][inner, c] is inner, and the first
    part of Inactive[TensorProduct][a, b] is a, which even has the right SHAPE -
    so the wrong value is silent.  A DEFERRED tree therefore materializes first,
    exactly as a lazy container does.  A tree that carries a symbolic container
-   has no materialization and no structural slice rule here, so the generic
-   clause below declines it and ArrayPart is left unevaluated rather than
-   handing back an operand of the node. *)
-ArrayPart[a_ ? deferredTreeQ, is : {__}, k_ : 0] := ArrayPart[ArrayMaterialize[a], is, k]
+   has no materialization and no structural slice rule here, so no clause takes
+   it and ArrayPart is left unevaluated rather than handing back an operand of
+   the node. *)
+ArrayPart[a_ ? ArrayLazyQ, is : {__}] := With[{data = ArrayMaterialize[a]},
+    ArrayPart[data, is] /; ArrayExplicitQ[data]
+]
 
-ArrayPart[t_, {i_, is___}, k_ : 0] := With[{nest = Nest[#[] &, #, k] &},
-    If[ i === All,
-        ArrayPart[t, {is}, k + 1],
-        ArrayPart[
-            Replace[
-                t,
-                {
-                    (VectorSymbol | ArraySymbol)[s_, {_} | _Integer, dom___] /; k < 1 :> ArraySymbol[nest[s][i], {}, dom],
-                    (MatrixSymbol | ArraySymbol)[s_, ds : {_, _}, dom_ : Reals, ___] /; k < 2 :> VectorSymbol[nest[s][i], Drop[ds, {k + 1}], dom],
-                    HoldPattern[ArraySymbol[s_, ds_List, dom_ : Reals, ___]] /; k < Length[ds] :> If[Length[ds] - k == 3, MatrixSymbol, ArraySymbol][nest[s][i], Drop[ds, {k + 1}], dom],
-                    s_Symbol ? AtomQ :> setDimensions[s, Drop[ArrayDimensions[t], {k + 1}]],
-                    _ :> (Part[t, ##] & @@ Append[ConstantArray[All, k], i])
-                }
-            ],
-            {is},
-            0
-        ]
-    ]
-] /; ! structuralNodeQ[t]
+(* An explicit container answers Part as the array it is, with these exceptions,
+   whose part is the one of their materialized data.  A row of a Tabular is a
+   TabularRow, an element of an EventSeries is a time beside a value, a
+   DataStructure takes one position and nothing else, and Part on a member of the
+   SymbolicIdentityArray family reaches the arguments of its expression, which
+   are a specification and no elements. *)
 
-ArrayPart[t_, {}, ___] := t
+partOnDataQ[_Tabular, is_] := ! keptIndexQ[First[is]] && AllTrue[Rest[is], keptIndexQ]
 
+partOnDataQ[_EventSeries, is_] := ! AllTrue[is, keptIndexQ]
+
+partOnDataQ[_DataStructure, is_] := ! MatchQ[is, {_Integer}]
+
+partOnDataQ[_SymbolicIdentityArray | _SymbolicDeltaProductArray | _SymbolicZerosArray | _SymbolicOnesArray, _] := True
+
+partOnDataQ[_, _] := False
+
+ArrayPart[a_ ? ArrayExplicitQ, is : {__}] := With[{data = If[partOnDataQ[a, is], ArrayMaterialize[a], a]},
+    (Part[data, ##] & @@ is) /; ArrayExplicitQ[data]
+]
+
+(* A symbolic array is sliced by its name.  The name takes one application for
+   each index that is not All, with an empty one before it for every level kept
+   in front, so the name of a slice reads as the slice does: "T"[][2] is the
+   second position of the second level of T.  A position drops a dimension, and a
+   Span or a list of positions leaves the number it selects.
+
+   The dimensions are settled for every index before anything is built, because a
+   symbol registered in $Assumptions is sliced by registering its dimensions
+   again: a specification with an index too many, a position that is not there or
+   a Span whose length does not follow from the dimensions leaves the call and
+   the registration as they are. *)
+
+ArrayPart[a_ ? ArraySymbolicQ, is : {__}] := With[{slices = symbolicSlices[ArrayDimensions[a], is]},
+    symbolicPart[a, slices] /; ListQ[slices] && (! AtomQ[a] || AllTrue[Catenate[slices[[All, 3]]], IntegerQ])
+] /; ! structuralNodeQ[a]
+
+(* one {index, number of levels kept before it, dimensions after it} for each
+   index that is not All *)
+symbolicSlices[dims_List, is_List] := Module[{after = dims, kept = 0, slices = {}, extent},
+    Do[
+        If[ kept >= Length[after], Return[Missing["NoSuchPart"], Module]];
+        extent = partExtent[after[[kept + 1]], i];
+        If[ MissingQ[extent], Return[extent, Module]];
+        after = If[extent === None, Delete[after, kept + 1], ReplacePart[after, kept + 1 -> extent]];
+        If[ i =!= All, AppendTo[slices, {i, kept, after}]];
+        If[ extent =!= None, kept++],
+        {i, is}
+    ];
+    slices
+]
+
+symbolicSlices[___] := Missing["NoSuchPart"]
+
+(* the dimension an index leaves of a level, None where it drops the level *)
+partExtent[n_, All] := n
+
+partExtent[n_Integer, i : _Integer | _Span | _List] := Replace[
+    Quiet[Part[Range[n], i]],
+    {_Integer -> None, positions_List :> Length[positions], _ -> Missing["NoSuchPart"]}
+]
+
+partExtent[_, positions_List] := Length[positions]
+
+partExtent[_, Span[i_Integer ? Positive, j_Integer ? Positive, step___Integer ? Positive]] /; i <= j + 1 :=
+    Length[Range[i, j, step]]
+
+partExtent[_, _Span] := Missing["NoSuchPart"]
+
+partExtent[_, _] := None
+
+symbolicPart[a_, {}] := a
+
+symbolicPart[_, {___, {_, _, dims_}}] /; MemberQ[dims, 0] := ConstantArray[0, dims]
+
+symbolicPart[s_Symbol, {___, {_, _, dims_}}] := setDimensions[s, dims]
+
+symbolicPart[a_, slices_] := Fold[symbolicSlice, a, slices]
+
+symbolicSlice[HoldPattern[VectorSymbol[s_, _, dom___]], {i_, kept_, dims_}] := symbolicArray[Nest[#[] &, s, kept][i], dims, dom]
+
+symbolicSlice[(MatrixSymbol | ArraySymbol)[s_, _, dom_ : Reals, ___], {i_, kept_, dims_}] :=
+    symbolicArray[Nest[#[] &, s, kept][i], dims, dom]
+
+symbolicArray[name_, dims_, dom___] := Switch[Length[dims], 1, VectorSymbol, 2, MatrixSymbol, _, ArraySymbol][name, dims, dom]
+
+
+(* === transposition ===
+
+   A permutation has four spellings (permutationLevels in Shape.wl).  Transpose
+   leaves a NumericArray standing beside Cycles, so it is asked with the list of
+   all the levels, whichever the call has.  A permutation that moves nothing is
+   not asked for. *)
+ArrayTranspose[t_NumericArray, perm_] := With[{levels = permutationLevels[perm, ArrayRank[t]], identity = Range[ArrayRank[t]]},
+    Which[ZeroArrayQ[t], {}, levels === identity, t, True, ArrayTranspose[t, levels]] /; levels =!= perm || levels === identity
+]
+
+(* m <-> n as the Cycles it stands for, which is the form a symbolic container
+   keeps.  A level exchanged with itself is not a cycle, and moves nothing. *)
+permutationCycles[m_ <-> m_] := Cycles[{}]
+
+permutationCycles[m_ <-> n_] := Cycles[{{m, n}}]
+
+permutationCycles[perm_] := perm
 
 (* QuantityArray transposes natively and keeps its wrapper on the generic
    clause; the remaining wrappers have no native Transpose and materialize. *)
@@ -132,12 +228,51 @@ sparseDiagonal[s_SparseArray, perm_List] := Module[{target, first, positions, ke
 ArrayTranspose[s_SparseArray, perm_List] /; sparseDiagonalQ[s, perm] :=
     If[ZeroArrayQ[s], {}, SimplifyArray[sparseDiagonal[s, perm]]]
 
-ArrayTranspose[t_, perm_] := If[ZeroArrayQ[t], {}, SimplifyArray @ Transpose[t, Replace[perm, m_ <-> n_ :> Cycles[{{m, n}}]]]]
+(* Transpose leaves a QuantityArray standing where the permutation merges levels.
+   The diagonal is taken of its magnitudes, and of its elements where the levels
+   have units of their own. *)
+ArrayTranspose[q_QuantityArray, perm : {__Integer}] := With[{unit = operandUnit[q]},
+    With[{diagonal = ArrayTranspose[If[ListQ[unit], Normal[q], QuantityMagnitude[q]], perm]},
+        If[ArrayQ[diagonal], If[ListQ[unit], QuantityArray[diagonal], QuantityArray[diagonal, unit]], Transpose[q, perm]]
+    ]
+] /; ! DuplicateFreeQ[perm]
 
-ArrayTranspose[(Verbatim[Transpose] | Inactive[Transpose])[t_, perm1_], perm2_] := ArrayTranspose[t, PermutationList[PermutationProduct[perm1, perm2]]]
+ArrayTranspose[t_, perm_] := If[ZeroArrayQ[t], {}, SimplifyArray @ Transpose[t, permutationCycles[perm]]]
 
-ArrayTranspose[a_ ? lazyContainerQ, perm_] :=
-    lazyStructuralOp[Transpose[#, Replace[perm, m_ <-> n_ :> Cycles[{{m, n}}]]] &, a]
+(* Nested transposes are one: a level goes where the second permutation takes
+   the place the first one puts it at. *)
+ArrayTranspose[(Verbatim[Transpose] | Inactive[Transpose])[t_, perm1_ : {2, 1}], perm2_] := With[{product = composedPermutation[perm1, perm2, t]},
+    ArrayTranspose[t, product] /; ListQ[product]
+]
+
+(* Lists and Cycles multiply as permutations of whatever levels there are.  A
+   rotation and a diagonal turn on how many that is, so beside one of them the
+   product is formed level by level, and an array whose shape is not known keeps
+   its transposes nested. *)
+composedPermutation[perm1_, perm2_, t_] := Module[{inner = permutationCycles[perm1], outer = permutationCycles[perm2], rank},
+    If[ AllTrue[{inner, outer}, PermutationListQ[#] || PermutationCyclesQ[#] &],
+        Return[PermutationList[PermutationProduct[inner, outer]], Module]
+    ];
+    rank = ArrayRank[t];
+    inner = permutationLevels[inner, rank];
+    If[ rank === 0 || ! levelsQ[inner, rank], Return[None, Module]];
+    outer = permutationLevels[outer, Max[inner]];
+    If[levelsQ[outer, Max[inner]], outer[[inner]], None]
+]
+
+levelsQ[levels_, rank_] := ListQ[levels] && Length[levels] === rank && Union[levels] === Range[Max[levels]]
+
+(* The value of a lazy container is transposed by the list of its levels, the one
+   spelling a net layer takes besides, and by Transpose, which such a layer is
+   built from.  A diagonal is left to ArrayTranspose, for the value may be a
+   SparseArray. *)
+ArrayTranspose[a_ ? lazyContainerQ, perm_] := With[{levels = permutationLevels[perm, ArrayRank[a]]},
+    Which[
+        levels === Range[ArrayRank[a]], a,
+        MatchQ[levels, {__Integer}] && ! DuplicateFreeQ[levels], lazyStructuralOp[ArrayTranspose[#, levels] &, a],
+        True, lazyStructuralOp[Transpose[#, levels] &, a]
+    ]
+]
 
 
 (* === the mixing point ===
@@ -1182,24 +1317,47 @@ SimplifyArray[a_] := Replace[a, {
 
 elementLevelQ[level_, rank_] := MatchQ[level, {-1} | {rank}]
 
+(* A level is counted over the levels of the array.  Its elements may be
+   expressions, whose own levels Map would count and go down into: {-1} is the
+   level of the elements, a negative level counts back from it, and no level is
+   deeper.  {1, 0} is a range that holds no level. *)
+containerLevels[All, rank_] := {0, rank}
+
+containerLevels[{level_ ? levelBoundQ}, rank_] := With[{at = levelFromTop[level, rank]}, If[0 <= at <= rank, {at}, {1, 0}]]
+
+containerLevels[{from_ ? levelBoundQ, to_ ? levelBoundQ}, rank_] := With[{last = Min[levelFromTop[to, rank], rank]},
+    If[last < 0, {1, 0}, {Max[levelFromTop[from, rank], 0], last}]
+]
+
+containerLevels[level_ ? levelBoundQ, rank_] := containerLevels[{1, level}, rank]
+
+containerLevels[level_, _] := level
+
+levelBoundQ[n_] := IntegerQ[n] || n === Infinity
+
+levelFromTop[level_, rank_] := If[level < 0, rank + 1 + level, level]
+
 ArrayMap[f_, a_SparseArray, level_ : {-1}] := If[ elementLevelQ[level, ArrayRank[a]],
     SparseArray[Thread[a["ExplicitPositions"] -> Map[f, a["ExplicitValues"]]], Dimensions[a], f[a["ImplicitValue"]]],
-    Map[f, Normal[a], level]
+    Map[f, Normal[a], containerLevels[level, ArrayRank[a]]]
 ]
 
 (* Repacking after a map uses only the plain, non-coercing form of
    Developer`ToPackedArray, so exact results such as {1/2, 1, 3/2} keep value
-   parity with Map instead of being coerced to machine reals. *)
-ArrayMap[f_, a_List, level_ : {-1}] := With[{result = Map[f, a, level]},
-    If[Developer`PackedArrayQ[a], Developer`ToPackedArray[result], result]
+   parity with Map instead of being coerced to machine reals.  The elements of a
+   packed array are numbers, with no levels inside.  A list that is no array, as
+   one of rows of different lengths, has the levels Map counts. *)
+ArrayMap[f_, a_List, level_ : {-1}] := If[ Developer`PackedArrayQ[a],
+    Developer`ToPackedArray[Map[f, a, level]],
+    Map[f, a, If[ArrayQ[a], containerLevels[level, ArrayRank[a]], level]]
 ]
 
 (* Wrapper containers map over their materialized data, which for
    QuantityArray means the magnitudes (QuantityMagnitude route, never
    Normal), densifying like the NumericArray precedent below. *)
-ArrayMap[f_, a_ ? wrapperExplicitQ, level_ : {-1}] := Map[f, ArrayMaterialize[a], level]
+ArrayMap[f_, a_ ? wrapperExplicitQ, level_ : {-1}] := Map[f, ArrayMaterialize[a], containerLevels[level, ArrayRank[a]]]
 
-ArrayMap[f_, a_ ? ArrayExplicitQ, level_ : {-1}] := Map[f, Normal[a], level]
+ArrayMap[f_, a_ ? ArrayExplicitQ, level_ : {-1}] := Map[f, Normal[a], containerLevels[level, ArrayRank[a]]]
 
 (* A lazy container maps at element level through its head's lazy-preserving
    rebuild and stays lazy: the value grid of an InterpolatingFunction is
@@ -1211,11 +1369,6 @@ ArrayMap[f_, a_ ? ArrayExplicitQ, level_ : {-1}] := Map[f, Normal[a], level]
    longer an InterpolatingFunction - leaves ArrayMap unevaluated rather than
    silently materializing a container the caller asked to keep lazy. *)
 
-(* Element level is spelled {rank} on both branches, never {-1}: the elements of
-   a materialized lazy container are scalar EXPRESSIONS, and {-1} would map f
-   over their leaves - the parameter symbols inside an Indexed expansion - not
-   over the elements. *)
-
 (* Off element level there is nothing to keep lazy - a map that crosses index
    levels does not commute with any of the rebuilds - so every lazy container
    materializes there, whether or not its head has a rebuild.  Making that
@@ -1226,7 +1379,7 @@ lazyMapResult[f_, a_, level_] := With[{rank = ArrayRank[a]},
     If[
         lazyRebuildableQ[a] && elementLevelQ[level, rank],
         lazyRebuild[Map[f, #, {rank}] &, a],
-        Map[f, ArrayMaterialize[a], Replace[level, {-1} :> {rank}]]
+        Map[f, ArrayMaterialize[a], containerLevels[level, rank]]
     ]
 ]
 
@@ -1240,11 +1393,8 @@ ArrayMap[f_, a_ ? lazyContainerQ, level_ : {-1}] := Module[{result},
    SPECIFICATION along with the data - N turns the index pair {{2, 3}} into
    {{2., 3.}} and TensorContract then rejects it - and mapping f over the LEAVES
    instead would apply it once per leaf, which nothing but the identity
-   survives.  The level is spelled {rank} for the same reason as the lazy tier:
-   {-1} would map f over the leaves of scalar EXPRESSIONS rather than over the
-   elements. *)
-ArrayMap[f_, a_ ? deferredTreeQ, level_ : {-1}] :=
-    Map[f, ArrayMaterialize[a], Replace[level, {-1} :> {ArrayRank[a]}]]
+   survives. *)
+ArrayMap[f_, a_ ? deferredTreeQ, level_ : {-1}] := Map[f, ArrayMaterialize[a], containerLevels[level, ArrayRank[a]]]
 
 (* The leafless symbolic containers have no addressable elements, so an
    element-level map applies f to the whole container: Simplify, ComplexExpand
@@ -1268,6 +1418,10 @@ ArrayReplaceAll[a_SparseArray, rules_] := SparseArray[
     scopedReplaceAll[a["ImplicitValue"], rules]
 ]
 
+(* Rules do not reach inside a NumericArray.  What they give is held in one
+   again, of the same element type where that can hold it. *)
+ArrayReplaceAll[a_NumericArray, rules_] := numericArrayLike[a, scopedReplaceAll[Normal[a], rules]]
+
 (* Wrapper containers substitute on the materialized data: rules cannot reach
    inside the wrapper atoms. *)
 ArrayReplaceAll[a_ ? wrapperExplicitQ, rules_] := scopedReplaceAll[ArrayMaterialize[a], rules]
@@ -1286,10 +1440,12 @@ ArrayReplaceAll[a_ ? arrayAtomQ, rules_] := scopedReplaceAll[Normal[a], rules]
 ArrayReplaceAll[a_, rules_] := scopedReplaceAll[a, rules]
 
 
-(* Conjugate is not natively supported on NumericArray, so it converts through
-   Normal and re-wraps; lazy containers funnel through ArrayMaterialize. *)
-
-ArrayConjugate[a_NumericArray] := NumericArray[Conjugate[Normal[a]]]
+(* Conjugate does not take a NumericArray, and an array of real numbers is its
+   own conjugate. *)
+ArrayConjugate[a_NumericArray] := If[ StringStartsQ[NumericArrayType[a], "Complex"],
+    numericArrayLike[a, Conjugate[Normal[a]]],
+    a
+]
 
 (* QuantityArray conjugates natively and keeps its wrapper on the generic
    explicit clause; the storage wrappers materialize first. *)

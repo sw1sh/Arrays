@@ -92,6 +92,19 @@ VerificationTest[
 ]
 
 VerificationTest[
+    {
+        ArrayDimensions[Transpose[$arr, 1 <-> 1]],
+        ArrayDimensions[Transpose[$arr, 1]],
+        ArrayDimensions[Inactive[Transpose][ArraySymbol["D", {4, 3, 4}], {1, 2, 1}]],
+        ArrayDimensions[Inactive[Transpose][ArraySymbol["D", {n, n, 5}], {1, 1}]],
+        ArrayDimensions[Transpose[$arr, {1, 1}]],
+        ArrayDimensions[Transpose[$arr, 1 <-> 4]]
+    },
+    {{2, 3, 4}, {4, 2, 3}, {4, 3}, {n, 5}, {}, {}},
+    TestID -> "shape-transpose-every-spelling"
+]
+
+VerificationTest[
     ArrayDimensions[MatrixSymbol["A", {2, 3}] + MatrixSymbol["B", {2, 3}]],
     {2, 3},
     TestID -> "shape-dimensions-plus"

@@ -16,7 +16,7 @@ RelatedGuides: [Arrays]
 ## Details & Options
 
 - Containers with a native [Conjugate]() are preserved: a [SparseArray]() stays sparse, a packed array stays packed, a structured array such as [SymmetrizedArray]() stays a structured atom, and a [QuantityArray]() keeps its wrapper.
-- [Conjugate]() is not natively supported on [NumericArray](), so a [NumericArray]() converts through [Normal]() and re-wraps, staying a [NumericArray]().
+- A [NumericArray]() stays a [NumericArray]() of the same element type.
 - The storage wrappers ([Tabular](), [Dataset](), [EventSeries](), ...) conjugate their materialized data, losing the wrapper.
 - A lazy container conjugates through its own head where that head has a rebuild, and stays lazy: an array-valued [InterpolatingFunction](), bare or applied, conjugates its value grid and reinterpolates, an unapplied [Function]() conjugates its body, and an array-valued [Piecewise]() conjugates its branch values.
 - A lazy head with no such rebuild, such as a [ParametricFunction](), materializes to its per-scalar expansion before conjugating, and the result is no longer a lazy container.
@@ -24,7 +24,7 @@ RelatedGuides: [Arrays]
 
 ## Basic Examples
 
-<!-- #| annotation: 26.07.26: Design review - Routes to the container's native Conjugate wherever that preserves the head (SparseArray, packed arrays, SymmetrizedArray, QuantityArray); NumericArray round-trips through Normal because Conjugate does not support it natively. Conjugation transforms values rather than only shape, so a lazy container keeps its head exactly where that head can be rebuilt around transformed values; a head with no such rebuild materializes per scalar and the result is then no longer lazy. -->
+<!-- #| annotation: 26.07.26: Design review - Routes to the container's native Conjugate wherever that preserves the head (SparseArray, packed arrays, SymmetrizedArray, QuantityArray); Conjugate does not support NumericArray natively, so its values are conjugated as a list and held again in the same element type. Conjugation transforms values rather than only shape, so a lazy container keeps its head exactly where that head can be rebuilt around transformed values; a head with no such rebuild materializes per scalar and the result is then no longer lazy. -->
 
 Conjugate a sparse vector; the container is preserved:
 
@@ -66,21 +66,21 @@ ArrayConjugate[Developer`ToPackedArray[{1. + 2. I, 3. - 1. I}]]
 
 ---
 
-A [NumericArray]() converts through [Normal]() and re-wraps:
+A [NumericArray]() keeps its element type:
 
 ```wl
-conjugatedNumeric = ArrayConjugate[NumericArray[{{1., 0.}, {0., 2.}}]]
+conjugatedNumeric = ArrayConjugate[NumericArray[{1. + 2. I, 3.}, "ComplexReal32"]]
 ```
 
-<!-- => a NumericArray summary box: Real64, dimensions {2, 2} -->
+<!-- => a NumericArray summary box: ComplexReal32, dimensions {2} -->
 
-Its real elements are unchanged by conjugation:
+Its elements are conjugated:
 
 ```wl
 Normal[conjugatedNumeric]
 ```
 
-<!-- => {{1., 0.}, {0., 2.}} -->
+<!-- => {1. - 2.*I, 3. + 0.*I} -->
 
 ---
 

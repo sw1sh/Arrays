@@ -18,6 +18,7 @@ RelatedGuides: [Arrays]
 ## Details & Options
 
 - The default level is `{-1}`; for a container of rank $r$ the element level is `{-1}` or `{r}`, and the *level* specification otherwise follows [Map]().
+- Levels are counted over the array. An element that is an expression, such as `x^2`, is mapped as a whole, and no level goes into it.
 - At element level a [SparseArray]() stays a [SparseArray](): *f* maps over the explicit values and is also applied to the implicit (background) value.
 - At any other level a [SparseArray]() densifies through [Normal]() before mapping.
 - A packed array repacks with the plain, non-coercing form of `` Developer`ToPackedArray ``: a result whose values pack as they stand is returned packed, while exact results such as `{1/2, 1, 3/2}` keep value parity with [Map]() instead of being coerced to machine reals.
@@ -66,6 +67,24 @@ ArrayMap[Total, SparseArray[{{0, 1}, {2, 0}}], {1}]
 <!-- => {1, 2} -->
 
 ## Scope
+
+An element that is an expression is mapped as a whole:
+
+```wl
+ArrayMap[f, {{x^2, y + z}, {1, 2 w}}]
+```
+
+<!-- => {{f[x^2], f[y + z]}, {f[1], f[2*w]}} -->
+
+A negative level counts back from the elements, so level `{-2}` holds the rows:
+
+```wl
+ArrayMap[f, {{x^2, y + z}, {1, 2 w}}, {-2}]
+```
+
+<!-- => {f[{x^2, y + z}], f[{1, 2*w}]} -->
+
+---
 
 The implicit value of a [SparseArray]() is mapped along with the explicit values:
 
@@ -177,6 +196,16 @@ Map[#^2 &, Normal[SparseArray[{{0, 1}, {2, 0}}]], {-1}]
 ```
 
 <!-- => {{0, 1}, {4, 0}} -->
+
+---
+
+On elements that are expressions, [Map]() at level `{-1}` goes down to the leaves inside them:
+
+```wl
+Map[f, {{x^2, y + z}, {1, 2 w}}, {-1}]
+```
+
+<!-- => {{f[x]^f[2], f[y] + f[z]}, {f[1], f[2]*f[w]}} -->
 
 ## Possible Issues
 

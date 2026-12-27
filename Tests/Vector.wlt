@@ -81,6 +81,69 @@ VerificationTest[
     TestID -> "reshape-list-with-padding"
 ]
 
+(* ArrayReshape of a SparseArray to {0} takes down the kernel. *)
+VerificationTest[
+    {
+        ReshapeArray[$sparse, {0}],
+        ReshapeArray[$sparse, {0}, 7],
+        ArrayDimensions[ReshapeArray[$sparse, {2, 0}]]
+    },
+    {{}, {}, {2, 0}},
+    TestID -> "reshape-sparse-to-no-elements"
+]
+
+(* A string names a rule for the padding.  Any other padding of a QuantityArray
+   is a quantity, or a number in its units. *)
+VerificationTest[
+    {
+        Map[ReshapeArray[QuantityArray[{1, 2, 3}, "Meters"], {5}, #] === QuantityArray[ArrayReshape[{1, 2, 3}, {5}, #], "Meters"] &, {"Periodic", "Fixed", "Reflected", "Reversed"}],
+        Normal[ReshapeArray[QuantityArray[{{1, 2}, {3, 4}}, {"Meters", "Seconds"}], {3, 2}, "Periodic"]],
+        Normal[ReshapeArray[QuantityArray[{1, 2, 3}, "Meters"], {4}, Quantity[4, "Meters"]]]
+    },
+    {
+        {True, True, True, True},
+        {{Quantity[1, "Meters"], Quantity[2, "Seconds"]}, {Quantity[3, "Meters"], Quantity[4, "Seconds"]}, {Quantity[1, "Meters"], Quantity[2, "Seconds"]}},
+        Quantity[{1, 2, 3, 4}, "Meters"] // Thread
+    },
+    TestID -> "reshape-quantities-by-a-rule"
+]
+
+(* ArrayPad and an ArrayReshape that needs more elements do not take a
+   NumericArray, and NumericArray picks a type of its own for a list. *)
+VerificationTest[
+    Map[
+        type |-> With[{a = NumericArray[{{1, 2}, {3, 4}}, type]},
+            Map[NumericArrayType, {PadArray[a, 1], PadArray[a, 1, "Fixed"], PadArray[a, {{-1, 0}, {0, 0}}], ReshapeArray[a, {3, 3}, 7], ReshapeArray[a, {3}], ReshapeArray[a, {4}]}]
+        ],
+        {"Integer8", "UnsignedInteger8", "Integer64", "Real32", "Real64", "ComplexReal32"}
+    ],
+    Map[ConstantArray[#, 6] &, {"Integer8", "UnsignedInteger8", "Integer64", "Real32", "Real64", "ComplexReal32"}],
+    TestID -> "reshape-and-pad-keep-the-type-of-a-numericarray"
+]
+
+VerificationTest[
+    With[{a = NumericArray[{{1, 2}, {3, 4}}, "Integer8"]},
+        Map[Normal, {PadArray[a, {{0, 1}, {1, 0}}, 5], PadArray[a, {{0, 1}, {0, 0}}, "Fixed"], ReshapeArray[a, {2, 3}, 7], ReshapeArray[a, {3}]}]
+    ],
+    {{{5, 1, 2}, {5, 3, 4}, {5, 5, 5}}, {{1, 2}, {3, 4}, {3, 4}}, {{1, 2, 3}, {4, 7, 7}}, {1, 2, 3}},
+    TestID -> "reshape-and-pad-numericarray-values"
+]
+
+(* A padding the type cannot hold: another type, or a list where no type can. *)
+VerificationTest[
+    With[{a = NumericArray[{100, 1}, "Integer8"]},
+        {
+            Map[{NumericArrayType[#], Normal[#]} &, {PadArray[a, 1, 200], PadArray[a, 1, 0.5], ReshapeArray[a, {3}, 200]}],
+            {PadArray[a, 1, x], ReshapeArray[a, {3}, x]}
+        }
+    ],
+    {
+        {{"UnsignedInteger8", {200, 100, 1, 200}}, {"Real64", {0.5, 100., 1., 0.5}}, {"UnsignedInteger8", {100, 1, 200}}},
+        {{x, 100, 1, x}, {100, 1, x}}
+    },
+    TestID -> "reshape-and-pad-numericarray-outside-its-type"
+]
+
 VerificationTest[
     PadArray[{{1}}, 1],
     {{0, 0, 0}, {0, 1, 0}, {0, 0, 0}},
@@ -91,6 +154,16 @@ VerificationTest[
     Head[PadArray[$sparse, 1]],
     SparseArray,
     TestID -> "pad-sparse-stays-sparse"
+]
+
+(* ArrayPad of a SparseArray by this rule takes down the kernel. *)
+VerificationTest[
+    Map[
+        a |-> With[{padded = PadArray[SparseArray[a], 1, "ReflectedNegation"]}, {Head[padded], Normal[padded] === ArrayPad[a, 1, "ReflectedNegation"]}],
+        {{1, 0, 3, 4}, {{1, 0, 3}, {4, 5, 0}}}
+    ],
+    {{SparseArray, True}, {SparseArray, True}},
+    TestID -> "pad-sparse-by-reflected-negation"
 ]
 
 EndTestSection[]

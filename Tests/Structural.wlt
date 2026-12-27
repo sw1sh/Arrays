@@ -166,6 +166,189 @@ VerificationTest[
     TestID -> "structural-part-assumption-symbol-reregisters"
 ]
 
+(* Transpose spells a permutation as the list of the levels, which may stop short,
+   as m <-> n, as Cycles and as a number of places to rotate by, and a list that
+   repeats a level takes a diagonal.  Every container that has elements answers
+   each of them as Transpose does on a list, in a container and not as a node. *)
+$block = ArrayReshape[N[Range[27]], {3, 3, 3}]
+$blockPermutations = {
+    {2, 1, 3}, {3, 1, 2}, {2, 1}, {1}, {}, 1 <-> 2, 1 <-> 3, 1 <-> 1, 0, 1, 2, -1, 7, Cycles[{{1, 2}}], Cycles[{{1, 2, 3}}], Cycles[{}],
+    {1, 1}, {1, 1, 1}, {1, 2, 1}, {2, 2, 1}, {1, 1, 2}
+}
+
+VerificationTest[
+    Map[
+        Function[container, Select[$blockPermutations, With[{transposed = ArrayTranspose[container, #]},
+            ! ArrayExplicitQ[transposed] || ArrayMaterialize[transposed] =!= Transpose[$block, #]
+        ] &]],
+        {
+            $block,
+            SparseArray[$block],
+            NumericArray[$block, "Real64"],
+            QuantityArray[$block, "Meters"],
+            Dataset[$block],
+            ArrayObject[NumericArray[$block, "Real64"]]
+        }
+    ],
+    ConstantArray[{}, 6],
+    TestID -> "structural-transpose-every-spelling"
+]
+
+VerificationTest[
+    {
+        Select[$blockPermutations, ArrayMaterialize[ArrayTranspose[Inactive[ArrayReshape][Flatten[$block], {3, 3, 3}], #]] =!= Transpose[$block, #] &],
+        Select[$blockPermutations, With[{transposed = ArrayTranspose[Function[u, Evaluate[u $block]], #]},
+            ! ArrayLazyQ[transposed] || transposed[1.] =!= Transpose[$block, #]
+        ] &],
+        ArrayTranspose[Function[u, SparseArray[{{1, 2} -> u, {2, 1} -> 4.}, {2, 2}]], {1, 1}][3.] // Normal
+    },
+    {{}, {}, {0, 0}},
+    TestID -> "structural-transpose-every-spelling-of-a-tree-and-a-function"
+]
+
+(* A transpose of a transpose is one, whichever way each is spelled. *)
+VerificationTest[
+    With[{symbol = ArraySymbol["T", {3, 3, 3}]},
+        Select[
+            Tuples[$blockPermutations, 2],
+            Quiet[Function[{inner, outer}, With[{expected = Transpose[Transpose[$block, inner], outer], nested = ArrayTranspose[Transpose[symbol, inner], outer]},
+                ArrayQ[expected] && (ArrayDimensions[nested] =!= Dimensions[expected] || ArrayMaterialize[nested /. symbol -> $block] =!= expected)
+            ]] @@ #] &
+        ]
+    ],
+    {},
+    TestID -> "structural-transpose-of-a-transpose"
+]
+
+VerificationTest[
+    {
+        ArrayTranspose[Transpose[$mat], 1 <-> 2],
+        ArrayTranspose[ArrayTranspose[$arr, {2, 1}], 1 <-> 3],
+        ArrayTranspose[Transpose[unknown, {2, 1}], 1 <-> 2],
+        ArrayTranspose[Transpose[unknown, 1], 1]
+    },
+    {$mat, Transpose[$arr, {2, 3, 1}], unknown, Transpose[Transpose[unknown, 1], 1]},
+    TestID -> "structural-transpose-of-a-symbolic-transpose"
+]
+
+VerificationTest[
+    {
+        ArrayTranspose[QuantityArray[{{1., 2.}, {3., 4.}}, "Meters"], {1, 1}],
+        ArrayTranspose[QuantityArray[{{1., 2.}, {3., 4.}}, {"Meters", "Seconds"}], {1, 1}]
+    },
+    {QuantityArray[{1., 4.}, "Meters"], QuantityArray[{1., 4.}, {"Meters", "Seconds"}]},
+    TestID -> "structural-transpose-diagonal-of-quantities"
+]
+
+(* An index acts on the first level that no index before it has settled, for every
+   kind of index and in every container that has elements: a position after an
+   All, a Span or a list of positions addresses the level after the kept one. *)
+$cube = ArrayReshape[N[Range[64]], {4, 4, 4}]
+$cubeParts = With[{indices = {2, -1, All, 2 ;; 3, ;; ;; 2, {1, 3}}},
+    Join[Tuples[indices, 1], Tuples[indices, 2], Tuples[indices, 3]]
+]
+
+VerificationTest[
+    Map[
+        Function[container, Select[$cubeParts, With[{part = ArrayPart[container, #]},
+            If[ArrayContainerQ[part], ArrayMaterialize[part], part] =!= Part[$cube, Sequence @@ #]
+        ] &]],
+        {
+            $cube,
+            SparseArray[$cube],
+            NumericArray[$cube, "Real64"],
+            Dataset[$cube],
+            ArrayObject[$cube],
+            Inactive[ArrayReshape][Flatten[$cube], {4, 4, 4}]
+        }
+    ],
+    ConstantArray[{}, 6],
+    TestID -> "structural-part-every-index-at-its-level"
+]
+
+VerificationTest[
+    With[{quantities = QuantityArray[$cube, "Meters"], function = Function[u, Evaluate[u $cube]]},
+        {
+            Select[$cubeParts, ArrayPart[quantities, #] =!= Part[quantities, Sequence @@ #] &],
+            Select[Take[$cubeParts, 42], ArrayReplaceAll[ArrayPart[function, #], u -> 1.] =!= Part[$cube, Sequence @@ #] &]
+        }
+    ],
+    {{}, {}},
+    TestID -> "structural-part-every-index-of-quantities-and-a-function"
+]
+
+(* Part answers for the expression and not for the array where it gives a row of a
+   table, an event, or the argument of a symbolic array. *)
+VerificationTest[
+    {
+        ArrayPart[Tabular[{{1., 2.}, {3., 4.}}], {2}],
+        ArrayPart[Tabular[{{1., 2.}, {3., 4.}}], {2, {2, 1}}],
+        ArrayPart[EventSeries[{5., 6., 7.}, {{0, 1, 2}}], {2}],
+        ArrayPart[CreateDataStructure["DynamicArray", {5., 6., 7.}], {2 ;; 3}],
+        ArrayPart[SymbolicIdentityArray[{3}], {2}],
+        ArrayPart[SymbolicDeltaProductArray[{2, 2, 2}, {{1, 2, 3}}], {2, All, 2}],
+        ArrayPart[SymbolicOnesArray[{2, 3}], {1}]
+    },
+    {{3., 4.}, {4., 3.}, 6., {6., 7.}, {0, 1, 0}, {0, 1}, {1, 1, 1}},
+    TestID -> "structural-part-of-the-array-and-not-of-the-expression"
+]
+
+(* The name of a symbolic slice says which slice it is: read back over the values,
+   one application at a time with an empty one for each level kept before it, it
+   gives the part, and the slice has the dimensions of the part. *)
+VerificationTest[
+    Module[{read, kept, head},
+        read["T"] = $cube;
+        read[name_] := (
+            {kept, head} = {0, Head[name]};
+            While[head =!= "T" && Length[head] === 0, {kept, head} = {kept + 1, Head[head]}];
+            Part[read[head], ##] & @@ Append[ConstantArray[All, kept], First[name]]
+        );
+        Select[$cubeParts, Function[is, With[{slice = ArrayPart[ArraySymbol["T", {4, 4, 4}], is], part = Part[$cube, Sequence @@ is]},
+            read[ArrayName[slice]] =!= part || ArrayDimensions[slice] =!= Dimensions[part]
+        ]]]
+    ],
+    {},
+    TestID -> "structural-part-symbolic-every-index-at-its-level"
+]
+
+VerificationTest[
+    {
+        ArrayPart[$arr, {All, 2}],
+        ArrayPart[$arr, {All, 2, 3}],
+        ArrayPart[$mat, {1 ;; 2, 3}],
+        ArrayPart[$mat, {{2, 1}}],
+        ArrayPart[MatrixSymbol["N", {n, m}], {All, 2}],
+        ArrayPart[VectorSymbol["w", n], {2}],
+        ArrayPart[VectorSymbol["w", n], {2 ;; 5}],
+        ArrayPart[$mat, {All, 2 ;; 1}]
+    },
+    {
+        MatrixSymbol["T"[][2], {2, 4}, Reals],
+        VectorSymbol["T"[][2][][3], {2}, Reals],
+        VectorSymbol["M"[1 ;; 2][][3], {2}, Reals],
+        MatrixSymbol["M"[{2, 1}], {2, 3}, Reals],
+        VectorSymbol["N"[][2], {n}, Reals],
+        ArraySymbol["w"[2], {}],
+        VectorSymbol["w"[2 ;; 5], {4}],
+        {{}, {}}
+    },
+    TestID -> "structural-part-symbolic-forms"
+]
+
+(* A specification that names no part leaves the call as it is, and a symbol
+   registered in $Assumptions with the dimensions it had. *)
+VerificationTest[
+    {
+        Map[Head[ArrayPart[$mat, #]] &, {{3}, {1, 4}, {1, 2, 1}, {5 ;; 6}, {{1, 7}}}],
+        Head[ArrayPart[MatrixSymbol["N", {n, m}], {2 ;;}]],
+        Head[ArrayPart[symA, {1, 5}]],
+        ArrayDimensions[symA]
+    },
+    {ConstantArray[ArrayPart, 5], ArrayPart, ArrayPart, {2, 2}},
+    TestID -> "structural-part-symbolic-that-is-not-there"
+]
+
 VerificationTest[
     SimplifyArray[Inactive[Transpose][$mat, {}]],
     $mat,
@@ -238,6 +421,35 @@ VerificationTest[
     TestID -> "structural-map-numericarray-densifies"
 ]
 
+(* The levels are those of the array.  An entry is mapped whole, whatever levels
+   the expression has inside. *)
+VerificationTest[
+    With[{entries = {{x^2, y + z}, {1, 2 w}}},
+        {
+            ArrayMap[f, First[entries]],
+            Map[ArrayMap[f, #] === {{f[x^2], f[y + z]}, {f[1], f[2 w]}} &, {entries, Dataset[entries], Inactive[Transpose][Transpose[entries], {2, 1}]}],
+            Normal[ArrayMap[f, SparseArray[entries]]],
+            Map[ArrayMap[f, entries, #] &, {{-2}, -1, 1, {3}, {-3}, {0, 1}}]
+        }
+    ],
+    With[{rows = {f[{x^2, y + z}], f[{1, 2 w}]}},
+        {
+            {f[x^2], f[y + z]},
+            {True, True, True},
+            {{f[x^2], f[y + z]}, {f[1], f[2 w]}},
+            {rows, {f[{f[x^2], f[y + z]}], f[{f[1], f[2 w]}]}, rows, {{x^2, y + z}, {1, 2 w}}, f[{{x^2, y + z}, {1, 2 w}}], f[rows]}
+        }
+    ],
+    TestID -> "structural-map-counts-the-levels-of-the-array"
+]
+
+(* Rows of different lengths make no array, and Map counts the levels. *)
+VerificationTest[
+    {ArrayMap[f, {{1, 2}, {3}}], ArrayMap[f, {{1, 2}, {3}}, {1}], ArrayMap[f, {1, {2, 3}}]},
+    {{{f[1], f[2]}, {f[3]}}, {f[{1, 2}], f[{3}]}, {f[1], {f[2], f[3]}}},
+    TestID -> "structural-map-of-a-ragged-list"
+]
+
 (* A non-numeric-valued f leaves a lazy container unevaluated; a symbolic
    container applies f to the whole container at element level. *)
 VerificationTest[
@@ -265,6 +477,24 @@ VerificationTest[
     TestID -> "structural-replaceall-sparse-explicit-values"
 ]
 
+(* The rules reach the elements of a NumericArray, which keeps its type where it
+   can hold what they give.  Without numbers it is a list. *)
+VerificationTest[
+    With[{a = NumericArray[{{1, 2}, {3, 4}}, "Integer8"]},
+        {
+            Map[{NumericArrayType[#], Normal[#]} &, {ArrayReplaceAll[a, 3 -> 5], ArrayReplaceAll[a, 9 -> 5], ArrayReplaceAll[NumericArray[{1., 2.}, "Real32"], 2. -> 0.5]}],
+            Normal[ArrayReplaceAll[a, 3 -> 1000]],
+            ArrayReplaceAll[a, 3 -> x]
+        }
+    ],
+    {
+        {{"Integer8", {{1, 2}, {5, 4}}}, {"Integer8", {{1, 2}, {3, 4}}}, {"Real32", {1., 0.5}}},
+        {{1, 2}, {1000, 4}},
+        {{1, 2}, {x, 4}}
+    },
+    TestID -> "structural-replaceall-numericarray"
+]
+
 VerificationTest[
     ArrayReplaceAll[$mat, "M" -> "M2"],
     MatrixSymbol["M2", {2, 3}],
@@ -289,6 +519,14 @@ VerificationTest[
     {Head[ArrayConjugate[$numeric]], Normal[ArrayConjugate[$numeric]] == Normal[$numeric]},
     {NumericArray, True},
     TestID -> "structural-conjugate-numericarray"
+]
+
+VerificationTest[
+    With[{conjugates = Map[ArrayConjugate, {NumericArray[{1, 2}, "Integer8"], NumericArray[{1., 2.}, "Real32"], NumericArray[{1. + 2. I, 3.}, "ComplexReal32"]}]},
+        {Map[NumericArrayType, conjugates], Map[Normal, conjugates]}
+    ],
+    {{"Integer8", "Real32", "ComplexReal32"}, {{1, 2}, {1., 2.}, {1. - 2. I, 3. + 0. I}}},
+    TestID -> "structural-conjugate-keeps-the-type-of-a-numericarray"
 ]
 
 VerificationTest[

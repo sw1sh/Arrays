@@ -30,7 +30,7 @@ SimplifyArray::usage = "SimplifyArray[a] removes trivial structural wrappers suc
 
 ArrayName::usage = "ArrayName[a] gives the name of a symbolic array container: the first argument of VectorSymbol, MatrixSymbol or ArraySymbol, an atomic symbol itself, and None otherwise."
 
-ArrayMap::usage = "ArrayMap[f, a] maps f over the deepest elements of an explicit array container, preserving SparseArray structure and repacking packed arrays where the result packs without coercion.\nArrayMap[f, a, level] maps at the given level, densifying a SparseArray when level is not its element level {-1} or {rank}. At element level a lazy container rebuilds and stays lazy where its head supplies a lazy-preserving rebuild; a head with no rebuild, such as a ParametricFunction, and any lazy container mapped off element level materialize through ArrayMaterialize, since a map that crosses index levels commutes with no rebuild. An InterpolatingFunction whose remapped value grid stops being numeric leaves ArrayMap unevaluated. A deferred structural tree, whose leaves are all explicit, is activated and f is mapped over its elements; a leafless symbolic container applies f to the whole container at element level; otherwise ArrayMap is left unevaluated."
+ArrayMap::usage = "ArrayMap[f, a] maps f over the deepest elements of an explicit array container, preserving SparseArray structure and repacking packed arrays where the result packs without coercion.\nArrayMap[f, a, level] maps at the given level, densifying a SparseArray when level is not its element level {-1} or {rank}. At element level a lazy container rebuilds and stays lazy where its head supplies a lazy-preserving rebuild; a head with no rebuild, such as a ParametricFunction, and a lazy container mapped off element level materialize through ArrayMaterialize, since a map that crosses index levels commutes with no rebuild of a grid or of branches. An unapplied Function gives a Function at every level, computed where f and the body are algebra and holding the map otherwise, so that f is called on values. An InterpolatingFunction whose remapped value grid stops being numeric leaves ArrayMap unevaluated. A deferred structural tree, whose leaves are all explicit, is activated and f is mapped over its elements; a leafless symbolic container applies f to the whole container at element level; otherwise ArrayMap is left unevaluated."
 
 ArrayReplaceAll::usage = "ArrayReplaceAll[a, rules] applies rules to an array container: for a lazy container the whole expression is substituted at once, so substituting all parameters evaluates the array-valued function a single time, and a SparseArray or a QuantityArray that is its value keeps its head; a Function is the exception in form only, since its parameters are bound rather than free - a rule keyed on every parameter applies the Function, again a single whole-array evaluation, a rule keyed on only some of them curries and gives a Function of the parameters that are still free, and the remaining rules rewrite the free symbols of its body; the same bound-parameter treatment reaches an unapplied Function carried INSIDE an explicit container, such as the per-scalar expansion of a Function container or one element of it, which a plain ReplaceAll would rewrite into Function[0.5, ...]; for a SparseArray the rules map over the explicit values; for a NumericArray they go through the elements, held again in the same element type where it can hold them; a structured atom such as SymmetrizedArray or a wrapper container materializes first, since ReplaceAll does not penetrate such atoms; any other container uses ReplaceAll."
 
@@ -1437,7 +1437,11 @@ operandTierJoin[arrays_List] := With[{containers = Select[arrays, ArrayContainer
    specific than the join. *)
 
 tierContract["Lazy", arrays_, c_] := With[{k = lazyOperandPosition[arrays]},
-    lazyStructuralOp[contractJoin[ReplacePart[arrays, k -> #], c] &, arrays[[k]]]
+    lazyStructuralOp[
+        contractJoin[ReplacePart[arrays, k -> #], c] &,
+        Replace[slottedOperands[arrays, {k}], Hold[operands__] :> (ArrayContract[Inactive[TensorProduct][operands], c] &)],
+        arrays[[k]]
+    ]
 ] /; lazyOperandCount[arrays] === 1 && contractedRank[arrays, c] > 0
 
 (* TWO OR MORE lazy operands have no single rebuild between them, and recursing
@@ -1805,8 +1809,8 @@ ArrayMap[f_, a_ ? arrayDataQ, level_ : {-1}] := Map[f, Normal[a], containerLevel
 
 (* A lazy container maps at element level through its head's lazy-preserving
    rebuild and stays lazy: the value grid of an InterpolatingFunction is
-   remapped and reinterpolated, the branch values of a Piecewise are mapped in
-   place, the body of a Function is mapped and re-abstracted.  A head with no
+   remapped and reinterpolated, and the branch values of a Piecewise are mapped in
+   place.  A head with no
    rebuild at all (ParametricFunction) materializes through ArrayMaterialize and
    maps the explicit array, at any level.  A rebuild that DECLINES - an
    InterpolatingFunction whose remapped grid values stop being numeric is no
@@ -1814,16 +1818,21 @@ ArrayMap[f_, a_ ? arrayDataQ, level_ : {-1}] := Map[f, Normal[a], containerLevel
    silently materializing a container the caller asked to keep lazy. *)
 
 (* Off element level there is nothing to keep lazy - a map that crosses index
-   levels does not commute with any of the rebuilds - so every lazy container
-   materializes there, whether or not its head has a rebuild.  Making that
-   depend on the presence of a Rebuild key would decide the same call two
-   different ways for two heads on the same tier. *)
+   levels does not commute with the rebuild of a grid or of branches - so a lazy
+   container materializes there, whether or not its head has a rebuild.  Making
+   that depend on the presence of a Rebuild key would decide the same call two
+   different ways for two heads on the same tier.
+
+   A head that binds its parameters composes with any map, at any level, and has
+   only unapplied elements to give f (lazyCall). *)
 
 lazyMapResult[f_, a_, level_] := With[{rank = ArrayRank[a]},
-    If[
-        lazyRebuildableQ[a] && elementLevelQ[level, rank],
-        lazyRebuild[Map[f, #, {rank}] &, a],
-        Map[f, ArrayMaterialize[a], containerLevels[level, rank]]
+    Which[
+        lazyBoundQ[a], With[{op = If[elementLevelQ[level, rank], ArrayMap[f, #] &, ArrayMap[f, #, level] &]},
+            lazyCall[op, op, algebraicNumbers[Unevaluated[f]], {a}, Automatic]
+        ],
+        lazyRebuildableQ[a] && elementLevelQ[level, rank], lazyRebuild[Map[f, #, {rank}] &, a],
+        True, Map[f, ArrayMaterialize[a], containerLevels[level, rank]]
     ]
 ]
 
@@ -1911,7 +1920,7 @@ ArrayConjugate[a_ ? arrayDataQ] := Conjugate[a]
    values; between them the rebuild reinterpolates from the values alone, so an
    NDSolve-produced interpolant, whose Hermite derivative data the value grid
    does not carry, is reproduced only to interpolation accuracy. *)
-ArrayConjugate[a_ ? lazyContainerQ] := lazyStructuralOp[Conjugate, a]
+ArrayConjugate[a_ ? lazyContainerQ] := lazyStructuralOp[Conjugate, ArrayConjugate, a]
 
 (* A deferred tree fell through every clause once it left the symbolic tier:
    its head is not registered and ArraySymbolicQ no longer holds, so the call

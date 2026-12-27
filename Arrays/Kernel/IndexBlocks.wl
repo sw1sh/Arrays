@@ -4,6 +4,7 @@ PackageScope[$indexReducers]
 PackageScope[$indexBlockFunctions]
 PackageScope[indexReducerName]
 PackageScope[indexReducerDegree]
+PackageScope[indexFunctionNumbers]
 PackageScope[indexReduceBlocks]
 PackageScope[indexApplyBlocks]
 
@@ -51,6 +52,14 @@ indexReducerDegree["prod", count_] := count
 indexReducerDegree["any" | "all" | "count_nonzero", _] := 0
 
 indexReducerDegree[_, _] := None
+
+(* What algebraicNumbers says of a function over blocks.  A named reduction that
+   scales with its entries is arithmetic of them, and is made of expressions as it
+   is of numbers.  Any other name reads the values, whether one of them is zero or
+   infinite. *)
+indexFunctionNumbers[name_String] := If[TrueQ[indexReducerDegree[name, 1] > 0], {}, Missing["NotAlgebraic"]]
+
+indexFunctionNumbers[f_] := algebraicNumbers[Unevaluated[f]]
 
 (* The four functions that ARE a named reduction.  Over an unpacked list of
    entries a function is called as it was given, since its entries may be of a
@@ -167,13 +176,16 @@ indexReduceRows[f_, rows_SparseArray] := Map[Function[row, f[Normal[row]]], rows
 indexReduceRows[f_, rows_] := Map[f, rows]
 
 
-indexDense[x_List] := x
+(* A list may have array atoms for its rows, whose entries are inside them. *)
+indexDense[x_List] := If[Developer`PackedArrayQ[x] || indexListRowsQ[x, Dimensions[x]], x, Normal[x]]
 
 indexDense[x_SparseArray] := x
 
 indexDense[x_ ? outsideContainerQ] := indexDense[indexContainerData[x]]
 
 indexDense[x_] := If[ArrayContainerQ[x], ArrayMaterialize[x], x]
+
+indexListRowsQ[x_, dims_] := Length[dims] < 2 || Count[x, _List, {Length[dims] - 1}] === Times @@ Most[dims]
 
 (* One value per block is a list of them holding no array: a function that gives
    back a list for a block has not reduced it, and the output names no axis to

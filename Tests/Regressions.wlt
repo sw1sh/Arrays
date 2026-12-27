@@ -335,16 +335,19 @@ VerificationTest[
     TestID -> "regression-lazy-function-declared-shape-skips-probe"
 ]
 
-(* Off element level every lazy container materializes, whether or not its head
-   has a rebuild: it used to depend on the presence of a Rebuild key, so the same
-   call was answered for a ParametricFunction and left unevaluated for the rest. *)
+(* Off element level a lazy container materializes, whether or not its head has a
+   rebuild: it used to depend on the presence of a Rebuild key, so the same call was
+   answered for a ParametricFunction and left unevaluated for the rest.  An
+   unapplied Function composes with any map and holds it instead, since its
+   elements are unapplied and the mapped function would answer for them as they
+   stand. *)
 VerificationTest[
     {
         Head /@ {ArrayMap[Total, $lazyM, {1}], ArrayMap[Total, $pwM, {1}], ArrayMap[Total, $fnM, {1}]},
         TrueQ[Max[Abs[(ArrayMap[Total, $lazyM, {1}] /. tau -> 0.5) - Map[Total, $ifM[0.5], {1}]]] < 1*^-4],
         ArrayReplaceAll[ArrayMap[Total, $fnM, {1}], fnT4 -> 0.37] === Map[Total, $fnM[0.37], {1}]
     },
-    {{List, List, List}, True, True},
+    {{List, List, Function}, True, True},
     TestID -> "regression-lazy-map-off-element-level-materializes"
 ]
 

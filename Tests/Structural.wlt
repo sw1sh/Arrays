@@ -1982,7 +1982,7 @@ VerificationTest[
         {
             {True, SparseArray[m], SparseArray[m]},
             {True, QuantityArray[m, "Seconds"], QuantityArray[m, "Seconds"]},
-            {True, m, m}
+            {True, UpperTriangularMatrix[m], UpperTriangularMatrix[m]}
         }
     ],
     TestID -> "Lazy-Function-parameter-reaches-into-an-atom"
@@ -2007,6 +2007,27 @@ VerificationTest[
         QuantityArray[{3, 1}, "Meters"]
     },
     TestID -> "Lazy-substitution-reaches-into-an-atom"
+]
+
+(* So does a substitution into an explicit array with atoms for rows and into a
+   symbolic one with an atom for a factor.  A rule that matches an atom as a whole
+   is taken before its entries are looked at. *)
+VerificationTest[
+    {
+        ArrayReplaceAll[{SparseArray[{atomC, 0}], SparseArray[{0, 1}]}, atomC -> 5],
+        ArrayReplaceAll[{QuantityArray[{atomC, 1}, "Meters"], QuantityArray[{0, 1}, "Meters"]}, atomC -> 5],
+        ArrayReplaceAll[{SparseArray[{1, 0}], {1, 2}}, 1 -> 7],
+        ArrayReplaceAll[{SparseArray[{atomC, 0}], {atomC, 2}}, {a_SparseArray :> Normal[a], atomC -> 5}],
+        ArrayReplaceAll[Inactive[TensorProduct][SparseArray[{{atomC, 0}, {0, 1}}], MatrixSymbol["M", {2, 2}]], atomC -> 5]
+    },
+    {
+        {SparseArray[{5, 0}], SparseArray[{0, 1}]},
+        {QuantityArray[{5, 1}, "Meters"], QuantityArray[{0, 1}, "Meters"]},
+        {SparseArray[{7, 0}], {7, 2}},
+        {{atomC, 0}, {5, 2}},
+        Inactive[TensorProduct][SparseArray[{{5, 0}, {0, 1}}], MatrixSymbol["M", {2, 2}]]
+    },
+    TestID -> "Replace-reaches-into-the-atoms-of-an-array"
 ]
 
 (* An explicit atom lifted to the lazy tier takes a parameter it does not

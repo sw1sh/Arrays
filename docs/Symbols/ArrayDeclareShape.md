@@ -30,6 +30,7 @@ RelatedGuides: [Arrays]
 - Only a lazy head that consults caller declarations accepts one; today that is an unapplied [Function]() of a supported form: <code>[Function]()[*x*, *body*]</code>, <code>[Function]()[{$x_1$, ...}, *body*]</code> and the slot form <code>[Function]()[*body*]</code>. Any other expression, including a three-argument [Function]() and an explicit array, gives the `ArrayDeclareShape::undeclarable` message and leaves the call unevaluated.
 - A declared shape admits *f* to the lazy tier: [ArrayLazyQ]() and [ArrayContainerQ]() give True, [ArrayDimensions]() gives *dims*, and [ArrayMaterialize]() expands *f* to an array of that shape.
 - The body of a declared [Function]() need not be an explicit array, so [ArrayMaterialize]() gives one scalar [Function]() of the same parameters per position, each wrapping an [Indexed]() of the body.
+- An operation on a declared *f* does not run a body that is more than algebra. It gives a [Function]() that holds the operation, with a declared shape that follows from *dims*.
 - A query for an expression with no declaration gives <code>Missing["NotDeclared"]</code>.
 
 ## Basic Examples
@@ -229,6 +230,30 @@ ArrayDimensions[observed]
 <!-- => {2} -->
 
 The counter shows that no probe ran:
+
+```wl
+hits
+```
+
+<!-- => 0 -->
+
+A contraction holds the body without running it:
+
+```wl
+turned = ArrayIndexContract["i j, j -> i", {{{0, -1}, {1, 0}}, observed}]
+```
+
+<!-- => Function[s, ArrayContract[Inactive[TensorProduct][{{0, -1}, {1, 0}}, hits++; {Sin[s], Cos[s]}], {{2, 3}}]] -->
+
+The result has a shape, read without a probe:
+
+```wl
+ArrayDimensions[turned]
+```
+
+<!-- => {2} -->
+
+The counter has not moved:
 
 ```wl
 hits

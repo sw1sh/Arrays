@@ -24,6 +24,8 @@ RelatedGuides: [Arrays]
 - A packed array repacks with the plain, non-coercing form of `` Developer`ToPackedArray ``: a result whose values pack as they stand is returned packed, while exact results such as `{1/2, 1, 3/2}` keep value parity with [Map]() instead of being coerced to machine reals.
 - [NumericArray](), structured arrays such as [SymmetrizedArray]() and wrapper containers ([QuantityArray](), [Tabular](), ...) map over their materialized data and give an explicit array; a [QuantityArray]() maps over its magnitudes, not over [Quantity]() elements.
 - At element level a lazy container maps *f* over its interpolation value grid and reinterpolates, staying lazy, provided *f* keeps the grid values numeric ([Chop](), [N](), [Abs](), ...); otherwise [ArrayMap]() stays unevaluated. An applied array-valued [InterpolatingFunction]() gives another application, and the bare function gives another unapplied [InterpolatingFunction]().
+- An unapplied [Function]() gives a [Function]() at every level. The elements are computed where *f* and the body are algebra, as [ArrayLazyQ]() describes; any other *f* is called when the parameters have values, so a test such as [PrimeQ]() is asked about a value and not about a symbol.
+- At any other level the other lazy containers are materialized first, and *f* is given arrays of scalar expressions.
 - At element level a symbolic container has no addressable elements, so *f* applies to the whole container, letting [Simplify]() and friends distribute over the symbolic tree; at other levels [ArrayMap]() stays unevaluated. In a list of symbolic containers *f* applies to each of them.
 
 ## Basic Examples
@@ -169,6 +171,34 @@ choppedBare[0.5]
 
 ---
 
+An unapplied [Function]() is mapped in its body:
+
+```wl
+ArrayMap[#^2 &, Function[t, {1, t, t^2}]]
+```
+
+<!-- => Function[t, {1, t^2, t^4}] -->
+
+---
+
+A function that tests its argument is held until the parameter has a value:
+
+```wl
+prime = ArrayMap[PrimeQ, Function[n, {n, n + 1, n + 2}]]
+```
+
+<!-- => Function[n, ArrayMap[PrimeQ, {n, n + 1, n + 2}]] -->
+
+Applying the result tests the values:
+
+```wl
+prime[5]
+```
+
+<!-- => {True, False, True} -->
+
+---
+
 An element-level map applies *f* to the whole symbolic container:
 
 ```wl
@@ -227,6 +257,16 @@ ArrayMap[f, sol[tau]]
 ```
 
 <!-- => ArrayMap[f, InterpolatingFunction[...][tau]], the input unevaluated -->
+
+---
+
+A symbol of *f* is another symbol than a parameter with the same name, and the parameter is renamed beside it:
+
+```wl
+ArrayMap[# + t &, Function[t, {1, t}]]
+```
+
+<!-- => Function[t$, {1 + t, t + t$}] -->
 
 ---
 

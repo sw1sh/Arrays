@@ -35,9 +35,14 @@ PackageScope[lazySubstitute]
 PackageScope[lazyRebuild]
 PackageScope[lazyRebuildableQ]
 PackageScope[lazyStructuralOp]
+PackageScope[lazyBoundQ]
+PackageScope[lazyCall]
+PackageScope[slottedOperands]
+PackageScope[algebraicNumbers]
 PackageScope[lazyDeclarableQ]
 PackageScope[scopedReplaceAll]
 PackageScope[arrayAtomQ]
+PackageScope[heldValue]
 
 (* The explicit-to-lazy tier lift that ArrayCoerce in Types.wl performs.  It
    lives here, beside the head it constructs, so that the no-other-file-names-a-
@@ -67,6 +72,10 @@ ArrayDeclareShape::undeclarable = "`1` does not consult a caller-declared shape;
                            for that g; an ABSENT key declares that the head has
                            no lazy-preserving rebuild at all, and the
                            structural ops then materialize.
+     "Call"        {compute, op, numbers, operands, dims} -> the result of an
+                           operation that calls a function of the caller on the
+                           elements of the operands (see lazyCall); a head with
+                           a "BoundForm" has it.
      "BoundForm"   True if the inert form of this head BINDS its parameters, so
                            that a plain ReplaceAll on any expression CARRYING one
                            would rewrite the binder instead of substituting
@@ -100,9 +109,16 @@ lazyHeadSymbol[expr_] := lazyHeadSymbol[Head[expr]]
 lazyHandler[expr_, key_] := Lookup[Lookup[$lazyRegistry, lazyHeadSymbol[expr], <||>], key, Missing["NotRegistered"]]
 
 
-lazyContainerQ[expr_] := With[{handler = lazyHandler[expr, "ContainerQ"]},
-    ! MissingQ[handler] && TrueQ[handler[expr]]
-]
+(* What a handler makes of its arguments, or what the default does where the head
+   registers none.  The arguments are passed on as they are: a With around a large
+   container would go through all of it for variables to rename. *)
+
+lazyAnswer[_Missing, default_, arguments__] := default[arguments]
+
+lazyAnswer[handler_, _, arguments__] := handler[arguments]
+
+
+lazyContainerQ[expr_] := TrueQ[lazyAnswer[lazyHandler[expr, "ContainerQ"], False &, expr]]
 
 (* Whether the head is a registered one at all, asked without calling a
    handler: a "ContainerQ" handler may evaluate the expression, an unapplied
@@ -111,9 +127,7 @@ lazyContainerQ[expr_] := With[{handler = lazyHandler[expr, "ContainerQ"]},
 lazyHeadRegisteredQ[expr_] := KeyExistsQ[$lazyRegistry, lazyHeadSymbol[expr]]
 
 
-lazyDimensions[expr_] := With[{handler = lazyHandler[expr, "Dimensions"]},
-    If[MissingQ[handler], {}, Replace[handler[expr], Except[{___Integer}] :> {}]]
-]
+lazyDimensions[expr_] := Replace[lazyAnswer[lazyHandler[expr, "Dimensions"], {} &, expr], Except[{___Integer}] :> {}]
 
 
 (* The default materialization indexes the whole lazy expression per position.
@@ -129,9 +143,7 @@ indexedMaterialize[expr_] := With[{dims = lazyDimensions[expr]},
 ]
 
 
-lazyMaterialize[expr_] := With[{handler = lazyHandler[expr, "Materialize"]},
-    If[MissingQ[handler], indexedMaterialize[expr], handler[expr]]
-]
+lazyMaterialize[expr_] := lazyAnswer[lazyHandler[expr, "Materialize"], indexedMaterialize, expr]
 
 
 (* The default substitution is scope-safe, not a plain ReplaceAll: a lazy
@@ -144,17 +156,13 @@ lazyMaterialize[expr_] := With[{handler = lazyHandler[expr, "Materialize"]},
    "Substitute" and never reaches this, so the scan never re-enters here at top
    level. *)
 
-lazySubstitute[expr_, rules_] := With[{handler = lazyHandler[expr, "Substitute"]},
-    If[MissingQ[handler], scopedReplaceAll[expr, rules], handler[expr, rules]]
-]
+lazySubstitute[expr_, rules_] := lazyAnswer[lazyHandler[expr, "Substitute"], scopedReplaceAll, expr, rules]
 
 
 lazyRebuildableQ[expr_] := ! MissingQ[lazyHandler[expr, "Rebuild"]]
 
 
-lazyRebuild[g_, expr_] := With[{handler = lazyHandler[expr, "Rebuild"]},
-    If[MissingQ[handler], Missing["NoRebuild"], handler[g, expr]]
-]
+lazyRebuild[g_, expr_] := lazyAnswer[lazyHandler[expr, "Rebuild"], Missing["NoRebuild"] &, g, expr]
 
 
 lazyDeclarableQ[expr_] := With[{handler = lazyHandler[expr, "DeclarableQ"]},
@@ -165,9 +173,38 @@ lazyDeclarableQ[expr_] := With[{handler = lazyHandler[expr, "DeclarableQ"]},
 (* The shared shape of every structural op on a lazy container: rebuild and stay
    lazy where the head has a sound rebuild, materialize and apply g where it has
    none.  Laziness is never dropped silently - a head without a rebuild says so
-   by omitting the key, and the op documents that it materializes. *)
+   by omitting the key, and the op documents that it materializes.
 
-lazyStructuralOp[g_, expr_] := Replace[lazyRebuild[g, expr], _Missing :> g[ArrayMaterialize[expr]]]
+   g computes the operation on an explicit array, and op is the operation as a
+   caller writes it.  They differ where a kernel function serves the values of a
+   rebuild, which are lists, at a fraction of the cost.  A head that binds its
+   parameters is given op: it may have to hold the operation, and it has to see
+   the symbols of the other operands. *)
+
+lazyStructuralOp[g_, expr_] := lazyStructuralOp[g, g, expr]
+
+lazyStructuralOp[g_, op_, expr_] := Replace[
+    lazyRebuild[If[TrueQ[lazyHandler[expr, "BoundForm"]], op, g], expr],
+    _Missing :> g[ArrayMaterialize[expr]]
+]
+
+
+(* A map, a reduction and an application call a function of the caller on the
+   elements.  The elements of a head that binds its parameters are unapplied, and
+   the function would answer for them as they stand: a count finds no number among
+   them, and a sort orders them as expressions.  Such a head makes the operation
+   inside its binder instead, where the elements have values.
+
+   operands are the containers of such a head among the operands of the operation.
+   compute gives the result for their values and op is the operation as a caller
+   writes it, both functions of as many arguments.  numbers is algebraicNumbers of
+   the function that is called, and dims the dimensions of the result, or Automatic
+   where they are not known. *)
+
+lazyBoundQ[expr_] := TrueQ[lazyHandler[expr, "BoundForm"]] && lazyContainerQ[expr]
+
+lazyCall[compute_, op_, numbers_, operands_List, dims_] :=
+    lazyHandler[First[operands], "Call"][compute, op, numbers, operands, dims]
 
 
 (* === scope-safe substitution ===
@@ -188,9 +225,13 @@ lazyStructuralOp[g_, expr_] := Replace[lazyRebuild[g, expr], _Missing :> g[Array
    back to a value.  Substitution therefore scans with the bound-parameter rule
    FIRST at every subexpression, so a Function node is substituted through the
    registry and the scan does not descend into what that returns, while
-   everything else takes the caller's rules unchanged.  The FreeQ test keeps the
-   common case, an array with no bound-parameter form anywhere in it, on the
-   plain ReplaceAll path. *)
+   everything else takes the caller's rules unchanged.
+
+   An array atom in the expression, a sparse row of a list or a sparse factor of
+   an inactive product, is opaque to ReplaceAll.  Its entries take the rules where
+   none of them matches the atom as a whole.  The common case, an array with no
+   bound-parameter form and no atom anywhere in it, stays on the plain ReplaceAll
+   path. *)
 
 normalizeRule[d_Dispatch] := Normal[d]
 
@@ -208,50 +249,89 @@ normalizeRules[rules_] := Flatten[{normalizeRule[rules]}]
 
 boundFormPattern[] := Alternatives @@ Map[Blank, Keys[Select[$lazyRegistry, TrueQ[Lookup[#, "BoundForm", False]] &]]]
 
-scopedReplaceAll[expr_, rules_] := With[{pattern = boundFormPattern[]},
-    If[ FreeQ[expr, pattern],
-        ReplaceAll[expr, rules],
-        ReplaceAll[expr, Prepend[normalizeRules[rules], b : pattern :> lazySubstitute[b, rules]]]
-    ]
+scopedReplaceAll[expr_, rules_] := ReplaceAll[expr, scopedRules[
+    rules,
+    boundFormPattern[],
+    FreeQ[expr, boundFormPattern[]],
+    arrayAtoms[heldLeaves[Hold[Evaluate[expr]]]]
+]]
+
+scopedRules[rules_, _, True, {}] := rules
+
+scopedRules[rules_, bound_, _, atoms_] := Join[
+    {b : bound :> lazySubstitute[b, rules]},
+    normalizeRules[rules],
+    Map[# -> atomReplaceAll[#, rules] &, atoms]
 ]
 
 
 (* === array atoms ===
 
    A SparseArray, a QuantityArray and a structured matrix are ATOMS: ReplaceAll
-   finds nothing inside one, and neither does the application of a Function, so a
-   lazy container whose value is such an array would give it back with its
-   parameter in it, whatever the argument.  Two things follow.
+   finds nothing inside one, and neither does the application of a Function, so an
+   array that is one, or has one for a row, would come back with its symbols in
+   it, whatever is put in their place.  Two things follow.
 
-   A substitution into the value of a lazy container goes through the atom's own
-   entries (valueReplaceAll).  A SparseArray stays one and a QuantityArray keeps
-   its unit; any other structured atom gives its Normal form, as it does where it
-   is the container itself.
+   A substitution goes through the atom's own entries (scopedReplaceAll).  A
+   SparseArray stays one and a QuantityArray keeps its unit; any other structured
+   atom gives its Normal form, as it does where it is the container itself.
 
-   A value written into the body of a Function is written as the CALL that builds
-   it (heldValue), which is an ordinary expression until the Function is applied.
-   An atom that is numeric throughout, the background of a SparseArray included,
-   has nothing to substitute and goes in as it is. *)
+   A value written into the body of a Function is written with the CALL that builds
+   an atom in the place of the atom (heldValue), which is an ordinary expression
+   until the Function is applied.  An atom that is numeric throughout, the
+   background of a SparseArray included, has nothing to substitute and goes in as
+   it is. *)
 
 arrayAtomQ[a_] := AtomQ[a] && ArrayQ[a]
-
-valueReplaceAll[a_, {}] := a
-
-valueReplaceAll[a_QuantityArray, rules_] := QuantityArray[valueReplaceAll[QuantityMagnitude[a], rules], a["UnitBlock"]]
-
-valueReplaceAll[a_ ? arrayAtomQ, rules_] := ArrayReplaceAll[a, rules]
-
-valueReplaceAll[expr_, rules_] := scopedReplaceAll[expr, rules]
-
-
-heldValue[a_ ? arrayAtomQ] := heldAtom[a] /; ! numericAtomQ[a]
-
-heldValue[expr_] := Hold[Evaluate[expr]]
-
 
 numericAtomQ[a_QuantityArray] := numericAtomQ[QuantityMagnitude[a]]
 
 numericAtomQ[a_] := ArrayQ[a, _, NumericQ]
+
+atomReplaceAll[a_QuantityArray, rules_] := QuantityArray[scopedReplaceAll[QuantityMagnitude[a], rules], a["UnitBlock"]]
+
+atomReplaceAll[a_, rules_] := ArrayReplaceAll[a, rules]
+
+
+(* The distinct leaves of an expression in a Hold, its heads among them.
+
+   A packed array has numbers only, and one in a large expression is taken out
+   before its elements are reached.  The way down is level by level, so that a
+   packed array is met before it is entered, and ends with the first level that is
+   itself wide.  An InterpolatingFunction is a head, which the levels leave out.
+   One whose values are packed has numbers only as well. *)
+
+heldLeaves[held_Hold] := DeleteDuplicates[Rest[Level[If[LeafCount[held] < 2000, held, dataOut[held]], {-1}, Hold, Heads -> True]]]
+
+dataOut[held_] := With[{rest = packedOut[held, 1]},
+    If[ FreeQ[rest, _InterpolatingFunction],
+        rest,
+        rest /. {
+            InterpolatingFunction[_, _, _, {_, _, _ ? Developer`PackedArrayQ}, _] -> 0,
+            f_InterpolatingFunction :> RuleCondition[packedOut[f, 1]]
+        }
+    ]
+]
+
+packedOut[expr_, level_] := With[{rest = Replace[expr, a_List /; Developer`PackedArrayQ[Unevaluated[a]] :> 0, {level}]},
+    If[0 < Length[Level[rest, {level}, Hold]] < 1000, packedOut[rest, level + 1], rest]
+]
+
+arrayAtoms[leaves_Hold] := Select[Cases[leaves, Except[_Symbol | _Integer | _Real | _Rational | _Complex | _String]], arrayAtomQ]
+
+
+(* A value in a Hold with its array atoms written out, and the same for an
+   expression that is in a Hold already. *)
+
+heldValue[expr_] := heldWritten[Hold[Evaluate[expr]]]
+
+heldWritten[held_Hold] := heldWritten[held, symbolicAtoms[heldLeaves[held]]]
+
+heldWritten[held_, {}] := held
+
+heldWritten[held_, atoms_] := held /. Map[# -> written[heldAtom[#]] &, atoms] //. written[Hold[call_]] :> call
+
+symbolicAtoms[leaves_Hold] := Select[arrayAtoms[leaves], ! numericAtomQ[#] &]
 
 
 heldAtom[a_SparseArray] := With[
@@ -269,6 +349,12 @@ heldAtom[a_QuantityArray] := With[{unit = a["UnitBlock"]},
 ]
 
 heldAtom[a_] := heldValue[Normal[a]]
+
+
+(* The operands of an operation in a Hold, a slot in the place of those at the
+   given positions: what a pure function of these is written with. *)
+slottedOperands[operands_List, positions_List] :=
+    Join @@ Map[heldValue, ReplacePart[operands, MapIndexed[#1 -> Slot @@ #2 &, positions]]]
 
 
 (* === caller-declared shapes ===
@@ -584,6 +670,25 @@ RegisterLazyHead[ParametricFunction, <|
    the parameter specification itself and produce Function[0.5, ...], which the
    kernel rejects with Function::flpar.
 
+   AN OPERATION COMMUTES WITH THE APPLICATION.  What op gives of f is a Function
+   r with r[x] equal to op of f[x], whatever the body of f holds and whatever
+   values its symbols have when r is made.  Function is HoldAll, so a body may
+   hold what has to wait for the argument - a test for a number, a random draw, a
+   counter, a symbol whose value changes - and an operation that evaluated it at
+   a symbol would write the answer for a symbol into r.  Two routes keep the
+   promise, as Derivative of a Function does.
+
+   A body that is ALGEBRA (algebraicNumbers) is computed with.  Arithmetic gives
+   at a symbol the expression whose value at a number is its value there, so op
+   runs on the elements and r is a closed form.
+
+   Any other body stays as it is written, and r holds the operation on it:
+   Function[t, ArrayContract[Inactive[TensorProduct][a, body], c]].  The body runs
+   once for an application, as it does in f.
+
+   Either way a parameter that another operand of op or a function in it mentions
+   is renamed first, as the kernel renames it, t to t$.
+
    Shape discovery has no property, so it is the three-step protocol: a caller
    declaration through ArrayDeclareShape, which is consulted first and is
    therefore both the correction for a wrong probe and the way to avoid probing
@@ -598,29 +703,38 @@ RegisterLazyHead[ParametricFunction, <|
    whether a Function is a container runs the function once - at formal symbols,
    and if that leaves no array, at a random point in {0, 1}.  A successful probe
    is memoized, and a declared shape short-circuits both probes, but a Function
-   with side effects or an expensive body should be declared, not probed.
+   with side effects or an expensive body should be declared, not probed.  An
+   operation needs no run of its own: the shape of a result that holds it follows
+   from the shape of f, and is recorded with the result, as declared where that one
+   was.
 
    Supported forms are the named ones, Function[x, body] and
-   Function[{x, ...}, body], and the slot form Function[body]; a slot form has
-   no addressable parameter, so rules only reach its body, and a rebuild
-   normalizes it to a formal-variable named form (which is strictly more
-   substitutable than what it replaces).  A three-argument Function carries
-   attributes that a rebuild could not preserve and is declined. *)
+   Function[{x, ...}, body], and the slot form, Function[body] or
+   Function[Null, body].  A slot form has no addressable parameter, so rules only
+   reach its body, and an operation normalizes it to a formal-variable named form
+   (which is strictly more substitutable than what it replaces).  A
+   three-argument Function carries attributes that a rebuild could not preserve
+   and is declined. *)
 
 $formalVariables = {\[FormalT], \[FormalU], \[FormalV], \[FormalW], \[FormalX], \[FormalY], \[FormalZ]}
 
-functionSlotFormQ[f_Function] := Length[f] === 1
+functionSlotFormQ[f_Function] := Length[f] === 1 || Extract[f, 1, Hold] === Hold[Null]
 
+functionBody[f_Function] := Extract[f, {Min[Length[f], 2]}, Hold]
+
+(* The slots of a pure function inside the body are its own. *)
 functionArity[f_Function] := If[
     functionSlotFormQ[f],
-    Max[1, Cases[f, Verbatim[Slot][n_Integer] :> n, {0, Infinity}]],
-    Replace[Extract[f, 1, Hold], {Hold[l_List] :> Length[l], _ :> 1}]
+    Max[1, Cases[functionBody[f] /. Verbatim[Function][_] | Verbatim[Function][Null, __] :> Null, Verbatim[Slot][n_Integer] :> n, Infinity]],
+    Length[functionParameters[f]]
 ]
 
-functionVariables[f_Function] := If[
+(* The parameters, each in a Hold: a symbol with a value is a parameter like any
+   other. *)
+functionParameters[f_Function] := If[
     functionSlotFormQ[f],
     {},
-    Replace[Extract[f, 1, Hold], {Hold[l_List] :> l, Hold[v_] :> {v}}]
+    Replace[Extract[f, 1, Hold], {Hold[{s___}] :> Map[Hold, Unevaluated[{s}]], Hold[s_] :> {Hold[s]}}]
 ]
 
 functionSupportedQ[f_Function] := Length[f] <= 2 && FreeQ[f, _SlotSequence] &&
@@ -630,26 +744,166 @@ functionSupportedQ[f_Function] := Length[f] <= 2 && FreeQ[f, _SlotSequence] &&
 functionSupportedQ[_] := False
 
 
-(* The body under the container's own parameters: the declared symbols for a
-   named form, formal variables for a slot form.  Materialization and rebuild
-   both re-wrap this body, so the parameters they write into the wrapper are the
-   same ones the body mentions. *)
+(* f with the array atoms of its body written out, so that an argument reaches
+   into them. *)
+functionWritten[f_Function] := functionOfWritten[f, symbolicAtoms[heldLeaves[functionBody[f]]]]
 
-functionBody[f_Function] := If[
-    functionSlotFormQ[f],
-    f @@ Take[$formalVariables, functionArity[f]],
-    f @@ functionVariables[f]
+functionOfWritten[f_, {}] := f
+
+functionOfWritten[f_, atoms_] := Function @@ Join[If[Length[f] === 1, Hold[], Extract[f, 1, Hold]], heldWritten[functionBody[f], atoms]]
+
+(* The body for some arguments, all in a Hold.  They are put in by applying the
+   Function itself, so a binder inside the body keeps its variables as it does
+   when f is applied. *)
+
+functionAt[f_Function, arguments_Hold] :=
+    (Function @@ Join[If[functionSlotFormQ[f], Hold[Null], Extract[f, 1, Hold]], Hold @@ {functionBody[f], HoldAll}]) @@ arguments
+
+
+(* === names ===
+
+   A parameter is a Hold of its symbol throughout, and so is a name for it. *)
+
+unusedNameQ[Hold[s_], taken_Hold] := FreeQ[taken, HoldPattern[s]]
+
+(* The parameter of a Function inside taken is that Function's own, and shadows
+   one of the same name around it. *)
+freeNameQ[name : Hold[s_], taken_Hold] := unusedNameQ[name, taken] ||
+    unusedNameQ[name, taken /. Verbatim[Function][p_, __] /; ! FreeQ[Hold[p], HoldPattern[s]] :> 0]
+
+nextName[Hold[s_]] := ToExpression[Context[s] <> SymbolName[Unevaluated[s]] <> "$", InputForm, Hold]
+
+(* f with no parameter that an expression in a Hold mentions.  One that it does
+   mention is followed by a $ until the body does not mention it either.  A slot
+   form takes the first formal variables that are free. *)
+
+functionBeside[f_Function, mentions_Hold] := functionBesideWritten[f, heldWritten[mentions]]
+
+functionBesideWritten[f_, taken_] := f /; ! functionSlotFormQ[f] && AllTrue[functionParameters[f], freeNameQ[#, taken] &]
+
+functionBesideWritten[f_, taken_] := functionRenamed[functionWritten[f], taken]
+
+functionRenamed[f_Function, taken_Hold] := Module[{used = Join[taken, functionBody[f]], names},
+    names = Map[
+        Function[name, With[{free = If[ If[functionSlotFormQ[f], unusedNameQ[name, used], freeNameQ[name, taken]],
+                name,
+                NestWhile[nextName, nextName[name], ! unusedNameQ[#, used] &]
+            ]},
+            used = Join[used, free];
+            free
+        ]],
+        If[ functionSlotFormQ[f],
+            With[{formal = Map[Hold, $formalVariables]}, Take[Join[Select[formal, unusedNameQ[#, used] &], formal], functionArity[f]]],
+            functionParameters[f]
+        ]
+    ];
+    functionOver[f, names, functionAt[f, Join @@ names]]
 ]
 
-(* Extract with Hold keeps a parameter specification unevaluated on its way into
-   the new wrapper; Function is HoldAll, so the body it receives is not
-   re-evaluated either. *)
-
-functionRewrap[f_Function, body_] := If[
-    functionSlotFormQ[f],
-    functionCurry[Take[$formalVariables, functionArity[f]], body],
-    Function @@ Join[Extract[f, 1, Hold], heldValue[body]]
+(* A Function of the names, which stay a bare symbol where f has one. *)
+functionOver[f_Function, names_List, body_Hold] := Function @@ Join[
+    If[! functionSlotFormQ[f] && MatchQ[Extract[f, 1, Hold], Hold[_Symbol]], First[names], parameterList[names]],
+    body
 ]
+
+parameterList[names_List] := Replace[Join @@ names, Hold[s___] :> Hold[{s}]]
+
+functionWith[f_Function, value_] := Function @@ Join[Extract[f, 1, Hold], heldValue[value]]
+
+
+(* === which bodies are algebra ===
+
+   An expression is algebra when nothing in it tells a symbol from the value the
+   symbol will take.  The numeric functions of the kernel are, which their
+   attribute says, except Max and Min, which read a list; so are the arrays and
+   the conditions made of them, and the functions that rewrite an expression as
+   an equal one.  A symbol without definitions is inert.  Everything else is not:
+   Length, NumericQ, RandomReal, ++, a function the user defined, a protected
+   symbol that is not known here, a symbol that loads its definitions on use, a
+   symbol that holds an array.
+
+   A symbol that holds a number is a scalar with a name.  The body mentions the
+   symbol and not the number, so the result does too: it is computed with as a
+   symbol without a value. *)
+
+$algebraicSymbols = Hold[
+    List, Rule, Automatic, SparseArray, QuantityArray, Quantity, Table, InterpolatingFunction, Developer`PackedArrayForm,
+    I, Infinity, DirectedInfinity, ComplexInfinity, Indeterminate, HeavisideTheta, DiracDelta,
+    If, Which, Piecewise, Boole, And, Or, Not, True, False,
+    Equal, Unequal, Less, LessEqual, Greater, GreaterEqual, Inequality,
+    Element, Reals, Integers, Rationals, Complexes, Assumptions,
+    Identity, N, Simplify, FullSimplify, Refine, Expand, ExpandAll, Factor, Collect, Together, Apart, Cancel, FunctionExpand,
+    TrigExpand, TrigReduce, TrigFactor, TrigToExp, ExpToTrig, ComplexExpand, PowerExpand
+]
+
+knownSymbolQ[held : Hold[s_]] := ! FreeQ[$algebraicSymbols, HoldPattern[s]] ||
+    MemberQ[Attributes[s], NumericFunction | Constant] && FreeQ[Hold[Max, Min], HoldPattern[s]] ||
+    formalSymbolQ[held]
+
+formalSymbolQ[Hold[s_]] := StringStartsQ[ToString[Unevaluated[s], InputForm, CharacterEncoding -> "ASCII"], "\\[Formal"]
+
+(* a symbol that belongs to the user *)
+ownSymbolQ[Hold[s_]] := FreeQ[Attributes[s], Protected | Locked | Stub]
+
+algebraicKind[held : Hold[s_]] := Which[
+    ! ownSymbolQ[held], If[knownSymbolQ[held], "Inert", "Opaque"],
+    DownValues[s] =!= {} || SubValues[s] =!= {} || UpValues[s] =!= {}, "Opaque",
+    OwnValues[s] === {}, "Inert",
+    MatchQ[OwnValues[s], {Verbatim[RuleDelayed][_, value_] /; NumericQ[Unevaluated[value]]}], "Number",
+    True, "Opaque"
+]
+
+(* The symbols of an expression in a Hold.  Symbol["Simplify"] counts as the
+   function it names. *)
+heldSymbols[held_Hold] := namedSymbols[held, leafSymbols[held, heldLeaves[held]]]
+
+namedSymbols[held_, symbols_] := symbols /; ! MemberQ[symbols, Hold[Symbol]]
+
+namedSymbols[held_, _] := With[{unnamed = held /. HoldPattern[Symbol[name_String /; knownNameQ[name]]] :> 0}, leafSymbols[unnamed, heldLeaves[unnamed]]]
+
+leafSymbols[held_, leaves_] := Cases[writtenLeaves[held, leaves, symbolicAtoms[leaves]], s_Symbol :> Hold[s]]
+
+writtenLeaves[_, leaves_, {}] := leaves
+
+writtenLeaves[held_, _, atoms_] := heldLeaves[heldWritten[held, atoms]]
+
+knownNameQ[name_] := MatchQ[Quiet[ToExpression[name, InputForm, Hold]], held : Hold[_Symbol] /; ! ownSymbolQ[held] && knownSymbolQ[held]]
+
+(* The symbols of an expression that hold a number, and a Missing for one that is
+   not algebra.  The parameters of a Function are not asked, unless one is a
+   symbol with a meaning of its own, as E is. *)
+
+algebraicNumbers[f_Function] := If[ functionSupportedQ[f] && AllTrue[functionParameters[f], ownSymbolQ[#] || formalSymbolQ[#] &],
+    numbersAmong[Complement[heldSymbols[functionBody[f]], functionParameters[f], {Hold[Slot]}]],
+    Missing["NotAlgebraic"]
+]
+
+algebraicNumbers[expr_] := numbersAmong[heldSymbols[Hold[expr]]]
+
+numbersAmong[symbols_List] := numbersAmong[symbols, Map[algebraicKind, symbols]]
+
+numbersAmong[symbols_, kinds_] := If[MemberQ[kinds, "Opaque"], Missing["NotAlgebraic"], Pick[symbols, kinds, "Number"]]
+
+(* What use makes of f and of the value of its algebraic body at its own
+   parameters.  They and the symbols that hold a number have no value in the
+   Block, and what comes out of it is a Function, which is HoldAll, or an array
+   of them.  A body that complains at a symbol is no algebra, whatever it is made
+   of. *)
+
+functionCompute[_, _, numbers_Missing] := numbers
+
+functionCompute[use_, f_Function, numbers_List] := computedIn[use, f, Join @@ Union[functionParameters[f], numbers], functionBody[f]]
+
+computedIn[use_, f_, Hold[symbols__], Hold[body_]] := Block[{symbols}, usedValue[use, f, Quiet[Check[body, $Failed]]]]
+
+usedValue[_, _, $Failed] := Missing["NotAlgebraic"]
+
+usedValue[use_, f_, value_] := use[f, value]
+
+(* An operation needs an array of the shape of f.  An If of arrays is not one:
+   its Dimensions are the number of its arguments, and the operation would thread
+   over these. *)
+shapedValueQ[value_, dims_] := ArrayQ[value] && Dimensions[value] === dims
 
 
 (* Probes are thunks so that the numeric one is never run when the formal one
@@ -704,6 +958,13 @@ functionShape[f_Function] := Replace[declaredShape[f], {} :> probedFunctionShape
 
 functionShape[_] := {}
 
+(* A Function made from f, with the shape that follows from the shape of f: it is
+   a declaration where that one is, so that nothing is run for it later either. *)
+functionShaped[made_, f_Function, dims_] := (
+    If[probeShapeQ[dims], If[declaredShape[f] === {}, $probedShapes[made] = dims, $declaredShapes[made] = dims]];
+    made
+)
+
 
 functionContainerQ[f_Function] := functionSupportedQ[f] && functionShape[f] =!= {}
 
@@ -718,84 +979,189 @@ functionDimensions[_] := {}
 (* Materialization gives an array of scalar Functions of the same parameters:
    the container is unapplied, so its elements are unapplied too.
 
-   The body is only mapped over when it IS an explicit array of the container's
-   shape.  For a declared shape - the case ArrayDeclareShape exists for, a body
-   that stays an unevaluated If - it is not: mapping would thread over the
-   ARGUMENTS of the If and hand back an If of Functions that is not an array at
-   all.  Such a body is indexed instead, one Indexed per position, which is again
-   a scalar Function of the same parameters and collapses to the right value the
-   moment the parameter is bound. *)
+   The elements of an algebraic body are the ones it has at a symbol.  Any other
+   body is not evaluated for them.  Where it is written out as a list of the
+   container's shape its elements are in place, and each goes into its Function
+   as it is written.  Otherwise it is indexed, one Indexed per position, which is
+   again a scalar Function of the same parameters and collapses to the right
+   value the moment the parameter is bound. *)
 
-functionMaterialize[f_Function] := With[{dims = functionShape[f], body = functionBody[f]},
-    If[ ArrayQ[body] && Dimensions[body] === dims,
-        Map[functionRewrap[f, #] &, body, {Length[dims]}],
-        MapIndexed[functionRewrap[f, Indexed[body, #2]] &, ConstantArray[0, dims], {Length[dims]}]
-    ]
+functionMaterialize[f_Function] := functionElements[functionBeside[f, Hold[]], functionShape[f]]
+
+functionElements[f_, dims_] := Replace[
+    functionCompute[computedElements[dims], f, algebraicNumbers[f]],
+    _Missing :> With[{element = functionElement[f, dims]}, MapIndexed[element[#2] &, ConstantArray[0, dims], {Length[dims]}]]
 ]
+
+(* The atoms are looked for once, in all the elements together. *)
+computedElements[dims_][f_, value_] := If[shapedValueQ[value, dims],
+    scalarFunctions[Extract[f, 1, Hold], value, Length[dims], symbolicAtoms[heldLeaves[Hold[Evaluate[value]]]]],
+    Missing["NotAlgebraic"]
+]
+
+scalarFunctions[parameters_, value_, rank_, atoms_] := Map[Function @@ Join[parameters, heldWritten[Hold[Evaluate[#]], atoms]] &, value, {rank}]
 
 functionMaterialize[expr_] := indexedMaterialize[expr]
 
-
-(* Composition is the sound analogue of the InterpolatingFunction grid remap:
-   there is no grid to transform, so the transformed body is re-abstracted over
-   the same parameters.  It needs the same explicit-array guard as
-   materialization: g applied to a body that is an unevaluated If threads over
-   the branches instead of the elements, so a declared-shape Function declines
-   the rebuild and its structural ops go through the per-scalar expansion. *)
-
-functionRebuild[g_, f_Function] := With[{body = functionBody[f]},
-    If[ ArrayQ[body] && Dimensions[body] === functionShape[f],
-        With[{rebuilt = Quiet[g[body]]},
-            If[ArrayQ[rebuilt], functionRewrap[f, rebuilt], Missing["NotRebuildable"]]
-        ],
-        Missing["NotRebuildable"]
+functionElement[f_Function, dims_List] := With[{body = heldWritten[functionBody[f]]},
+    With[{writtenQ = writtenShape[body] === dims},
+        Function[position, Function @@ Join[
+            Extract[f, 1, Hold],
+            If[writtenQ, Extract[body, Prepend[position, 1], Hold], Replace[body, Hold[b_] :> Hold[Indexed[b, position]]]]
+        ]]
     ]
 ]
+
+writtenShape[Hold[list_List]] := If[ArrayQ[Unevaluated[list]], Dimensions[Unevaluated[list]], {}]
+
+writtenShape[_] := {}
+
+
+(* Composition is the sound analogue of the InterpolatingFunction grid remap:
+   there is no grid to transform, so op runs on the elements of an algebraic body
+   and the result is closed over the same parameters.
+
+   Any other body has op written around it.  The shape of the result is the one
+   op gives an array of zeros of the shape of f; where it gives none, op is no
+   operation on f, and is declined for the caller to hear why. *)
+
+functionRebuild[op_, f_Function] := functionRebuilt[op, f, functionBeside[f, Hold[op]], functionShape[f]]
 
 functionRebuild[_, _] := Missing["NotRebuildable"]
 
-
-boundRulePattern[vars_] := HoldPattern[Rule | RuleDelayed][Alternatives @@ vars, _]
-
-(* Re-abstraction over the parameters a substitution left unbound.  Function is
-   HoldAll, so the body written into the new wrapper is not re-evaluated, and the
-   parameters are the container's own, so nothing is renamed or captured. *)
-
-functionCurry[vars_List, body_] := Function @@ Join[Hold[vars], heldValue[body]]
-
-functionSubstitute[f_Function, rules_] := Module[{vars, all, bound, free, boundVars, restVars},
-    vars = functionVariables[f];
-    all = normalizeRules[rules];
-    bound = Cases[all, boundRulePattern[vars]];
-    free = DeleteCases[all, boundRulePattern[vars]];
-    boundVars = Union[Cases[bound, HoldPattern[Rule | RuleDelayed][v_, _] :> v]];
-    Which[
-        vars =!= {} && Length[boundVars] === Length[vars],
-        (* Every parameter is bound: one closure call for the whole array.  A
-           List a Function gives is unpacked, so it is repacked here, and an
-           array of any other head is the value as it stands; the remaining free
-           rules apply to the explicit result. *)
-        Replace[valueReplaceAll[f @@ (vars /. bound), free], value_List :> ArrayPack[value]],
-
-        boundVars =!= {},
-        (* SOME parameters are bound: the container curries rather than applies.
-           The bound arguments go into the body and the result is re-abstracted
-           over the parameters that are still free, so a caller sweeping one
-           parameter at a time gets a smaller container back instead of - as a
-           free-rules-only branch would give - the original container with the
-           binding silently dropped. *)
-        restVars = DeleteCases[vars, Alternatives @@ boundVars];
-        functionCurry[restVars, valueReplaceAll[functionBody[f], Join[bound, free]]],
-
-        True,
-        (* ReplaceAll on the container itself is scope-safe here because the
-           rules that could capture a parameter have been removed, and Function
-           is HoldAll so the rewritten body is not evaluated. *)
-        ReplaceAll[f, free]
+functionRebuilt[op_, f_, own_, dims_] := Replace[
+    functionCompute[computedOperation[op, dims], own, algebraicNumbers[own]],
+    _Missing :> With[{shape = shapeOfZeros[op, {dims}]},
+        If[shape === {}, Missing["NotRebuildable"], functionShaped[functionHeld[op, own, functionBody[own]], f, shape]]
     ]
 ]
 
+computedOperation[op_, dims_][f_, value_] := If[shapedValueQ[value, dims], operationResult[f, Quiet[op[value]]], Missing["NotAlgebraic"]]
+
+operationResult[f_, value_] := If[ArrayQ[value], functionWith[f, value], Missing["NotRebuildable"]]
+
+shapeOfZeros[op_, shapes_List] := With[{result = Quiet[op @@ Map[ConstantArray[0, #] &, shapes]]},
+    If[ArrayExplicitQ[result], ArrayDimensions[result], {}]
+]
+
+(* op written around bodies, in a Function of the parameters of f.  A pure
+   function puts its arguments in without evaluating them or going into the
+   functions beside them. *)
+functionHeld[op_, f_, bodies_Hold] := Function @@ Join[Extract[f, 1, Hold], operationOn[op, heldWritten[bodies]]]
+
+operationOn[Verbatim[Function][call_], bodies_Hold] := Replace[Map[Unevaluated, bodies], Hold[arguments__] :> Function[Hold[call]][arguments]]
+
+operationOn[op_, Hold[bodies__]] := Hold[op[bodies]]
+
+
+(* An operation that calls a function of the caller calls it at symbols where
+   that function is algebra as the bodies are.  Otherwise it is called on what the
+   bodies give.
+
+   Several Functions take their arguments by name, as they do from a rule: the
+   result is a Function of the parameters of all of them, and one that two of them
+   have is one parameter.
+
+   What the function gives of an element may be an array, so where the caller does
+   not know the shape of the result it is probed as any Function is.  A shape that
+   was declared keeps the body from running for a question, and there an array of
+   zeros answers instead. *)
+
+functionCall[compute_, op_, numbers_, fs_List, dims_] :=
+    functionCalled[compute, op, numbers, fs, dims, functionBeside[functionJoined[fs], Hold[op]], Map[functionShape, fs]]
+
+functionCalled[compute_, op_, numbers_, fs_, dims_, own_, shapes_] := Replace[
+    functionCompute[computedCall[compute, shapes], own, bothNumbers[numbers, algebraicNumbers[own]]],
+    _Missing :> With[{f = SelectFirst[fs, declaredShape[#] =!= {} &, First[fs]]}, functionShaped[
+        functionHeld[op, own, functionBodies[own, Length[fs]]],
+        f,
+        Which[ListQ[dims], dims, declaredShape[f] === {}, {}, True, shapeOfZeros[compute, shapes]]
+    ]]
+]
+
+computedCall[compute_, {dims_}][f_, value_] := If[shapedValueQ[value, dims], functionWith[f, Quiet[compute[value]]], Missing["NotAlgebraic"]]
+
+computedCall[compute_, shapes_][f_, values_] := If[
+    Length[values] === Length[shapes] && And @@ MapThread[shapedValueQ, {values, shapes}],
+    functionWith[f, Quiet[compute @@ values]],
+    Missing["NotAlgebraic"]
+]
+
+(* one Function of the parameters of several, whose body is the list of theirs *)
+functionJoined[{f_}] := f
+
+functionJoined[fs_List] := With[{named = Map[functionBeside[#, Hold[]] &, fs]},
+    With[{names = DeleteDuplicates[Join @@ Map[functionParameters, named]]},
+        Function @@ Join[
+            If[Length[names] === 1, First[names], parameterList[names]],
+            Replace[Join @@ Map[functionBody, named], Hold[bodies__] :> Hold[{bodies}]]
+        ]
+    ]
+]
+
+functionBodies[f_, 1] := functionBody[f]
+
+functionBodies[f_, _] := Replace[functionBody[f], Hold[{bodies__}] :> Hold[bodies]]
+
+bothNumbers[a_List, b_List] := Union[a, b]
+
+bothNumbers[_, _] := Missing["NotAlgebraic"]
+
+
+(* === substitution ===
+
+   A rule names a parameter by its symbol, which the evaluation of the rule has
+   replaced by the value where it has one, or by the HoldPattern of it. *)
+
+parameterRuleQ[rule_, Hold[s_]] := MatchQ[rule, _Rule | _RuleDelayed] && (First[rule] === s || First[rule] === HoldPattern[s])
+
+parameterValue[rules_List, parameter_Hold] :=
+    Replace[SelectFirst[rules, parameterRuleQ[#, parameter] &], (Rule | RuleDelayed)[_, value_] :> {value}]
+
+functionSubstitute[f_Function, rules_] := functionSubstituted[f, functionWritten[f],
+    Map[parameterValue[normalizeRules[rules], #] &, functionParameters[f]],
+    freeRules[normalizeRules[rules], functionParameters[f]]
+]
+
 functionSubstitute[expr_, rules_] := ReplaceAll[expr, rules]
+
+freeRules[rules_List, parameters_List] := DeleteCases[rules, rule_ /; AnyTrue[parameters, parameterRuleQ[rule, #] &]]
+
+(* No parameter is bound: the rules rewrite the held body, and a parameter that
+   one of them brings in gives way to it. *)
+functionSubstituted[f_, written_, {___Missing}, free_] := functionShaped[
+    ReplaceAll[If[functionSlotFormQ[f], written, functionBeside[written, broughtBy[free]]], free],
+    f,
+    declaredShape[f]
+]
+
+(* Every parameter is bound: one closure call for the whole array.  A List a
+   Function gives is unpacked, so it is repacked here, and an array of any other
+   head is the value as it stands; the remaining free rules apply to the explicit
+   result. *)
+functionSubstituted[_, written_, values : {__List}, free_] :=
+    Replace[If[free === {}, #, scopedReplaceAll[#, free]] &[written @@ Catenate[values]], value_List :> ArrayPack[value]]
+
+(* SOME parameters are bound: the container curries rather than applies.  The
+   bound arguments go into the body and the result is a Function of the
+   parameters that are still free, so a caller sweeping one parameter at a time
+   gets a smaller container back instead of - as a free-rules-only branch would
+   give - the original container with the binding silently dropped. *)
+functionSubstituted[f_, written_, values_, free_] := functionShaped[
+    functionCurry[functionBeside[written, Join[Hold[Evaluate[DeleteCases[values, _Missing]]], broughtBy[free]]], values, free],
+    f,
+    declaredShape[f]
+]
+
+(* what the rules put in the place of what they match *)
+broughtBy[rules_List] := Join @@ Prepend[Map[Extract[#, 2, Hold] &, Cases[rules, _Rule | _RuleDelayed]], Hold[]]
+
+functionCurry[f_Function, values_List, free_List] := curriedValue[Function @@ Join[
+    parameterList[Pick[functionParameters[f], Map[MissingQ, values]]],
+    functionAt[f, Join @@ MapThread[If[MissingQ[#1], #2, Hold @@ #1] &, {values, functionParameters[f]}]] /. free
+]]
+
+curriedValue[f_Function] := Replace[functionCompute[functionWith, f, algebraicNumbers[f]], _Missing :> f]
 
 
 RegisterLazyHead[Function, <|
@@ -804,6 +1170,7 @@ RegisterLazyHead[Function, <|
     "Materialize" -> functionMaterialize,
     "Substitute" -> functionSubstitute,
     "Rebuild" -> functionRebuild,
+    "Call" -> functionCall,
     "BoundForm" -> True,
     "DeclarableQ" -> functionSupportedQ
 |>]
@@ -815,7 +1182,7 @@ RegisterLazyHead[Function, <|
    parameter is the first formal variable the array does not already mention, so
    an array that carries formal symbols of its own is not captured.  Apply is
    what puts an evaluated array inside a HoldAll wrapper, exactly as
-   functionCurry does.
+   functionWith does.
 
    The body must satisfy ArrayQ, which is the shape protocol above, so a
    container that does not - a NumericArray, a structured atom, a wrapper - is
@@ -828,9 +1195,7 @@ lazyConstant[a_ ? outsideContainerQ] := Replace[containerData[a], data : Except[
 lazyConstant[a_] := lazyConstantOf[If[ArrayQ[a], a, ArrayMaterialize[a]]]
 
 lazyConstantOf[a_] := With[{body = heldValue[a]},
-    With[{v = SelectFirst[$formalVariables, FreeQ[body, #] &, First[$formalVariables]]},
-        Function @@ Join[Hold[v], body]
-    ]
+    Function @@ Join[Extract[functionBeside[Function[Slot[1]], body], {1, 1}, Hold], body]
 ]
 
 
@@ -917,26 +1282,10 @@ piecewiseRebuild[g_, HoldPattern[Piecewise[pairs_, default_]]] := With[{
 piecewiseRebuild[_, _] := Missing["NotRebuildable"]
 
 
-(* A branch value that is an atom is substituted into through its entries, and
-   the conditions beside it by the rules as they are. *)
-
-piecewiseSubstitute[expr : HoldPattern[Piecewise[pairs_, default_]], rules_] := If[
-    AnyTrue[piecewiseValues[expr], arrayAtomQ],
-    Piecewise[
-        Map[{valueReplaceAll[First[#], rules], scopedReplaceAll[Last[#], rules]} &, pairs],
-        valueReplaceAll[default, rules]
-    ],
-    scopedReplaceAll[expr, rules]
-]
-
-piecewiseSubstitute[expr_, rules_] := scopedReplaceAll[expr, rules]
-
-
 RegisterLazyHead[Piecewise, <|
     "ContainerQ" -> piecewiseContainerQ,
     "Dimensions" -> piecewiseDimensions,
     "Materialize" -> piecewiseMaterialize,
-    "Substitute" -> piecewiseSubstitute,
     "Rebuild" -> piecewiseRebuild
 |>]
 

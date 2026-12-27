@@ -275,6 +275,24 @@ ArrayIndexContract["ij,j->i", {Function[t, {{Cos[t], -Sin[t]}, {Sin[t], Cos[t]}}
 
 <!-- => Function[t, {Cos[t], Sin[t]}] -->
 
+---
+
+A body that is more than algebra is not evaluated before the parameter has a value, and stays as it is written, inside the contraction:
+
+```wl
+evolved = ArrayIndexContract["ij,j->i", {Function[s, MatrixExp[s {{0., 1.}, {-1., 0.}}]], {1, 0}}]
+```
+
+<!-- => Function[s, ArrayContract[Inactive[TensorProduct][MatrixExp[s*{{0., 1.}, {-1., 0.}}], {1, 0}], {{2, 3}}]] -->
+
+Applying the result computes the matrix and contracts it:
+
+```wl
+evolved[0.5]
+```
+
+<!-- => {0.8775825618903728, -0.47942553860420306} -->
+
 ### Dialects
 
 The same contraction in the Wolfram list-of-shapes dialect, the input shapes given as a [RuleDelayed]() to the output shapes:

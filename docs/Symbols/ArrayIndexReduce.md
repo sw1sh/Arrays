@@ -41,7 +41,7 @@ RelatedTutorials: [IndexNotation]
 - `"logsumexp"` takes the largest entry out of the exponentials before summing them, so entries whose own exponentials overflow have a finite value.
 - Apart from the reduction the descriptor is read as [ArrayIndexTransform]() reads it: a composite splits or merges, the output orders the axes it keeps, an axis only the output names is repeated, and an axis repeated within the input shape is read off the diagonal.
 - `"sum"` and `"mean"` are contractions and keep the tier of their operand: a symbolic container gives an inert contraction that [ArrayMaterialize]() computes once its symbols have values, and a lazy container stays lazy where its head can rebuild. [Total]() and [Mean]() given as functions are the same two reductions.
-- Every other reduction reads the entries. A lazy container is materialized first, and the expressions the result holds substitute to the value of the reduction at a point; a symbolic container has no entries, and is declined.
+- Every other reduction reads the entries. An unapplied [Function]() gives a [Function]() of the result, and a reduction that inspects its entries is made when the parameters have values. Any other lazy container is materialized first, and the reduction is given expressions; a symbolic container has no entries, and is declined.
 - A [SparseArray]() is reduced with its background counted. `"sum"` and `"mean"` give a [SparseArray]() and every other reduction a dense array.
 - A [QuantityArray]() is reduced by name on its magnitudes, and its unit goes back raised to the power the reduction scales by: `"var"` squares it, `"prod"` raises it to the size of the block, and `"count_nonzero"`, `"any"` and `"all"` drop it. Any other function is given the [Quantity]() entries themselves.
 - The options are:
@@ -278,7 +278,35 @@ ArrayIndexReduce["sum", "a [b]", Function[t, {{Cos[t], Sin[t]}, {1, t}}]]
 
 ---
 
-Any other reduction materializes a lazy container, and the entries of the result take a value at a point:
+The largest entry of each row is a function of the parameter too:
+
+```wl
+ArrayIndexReduce["max", "a [b]", Function[t, {{Cos[t], Sin[t]}, {1, t}}]]
+```
+
+<!-- => Function[t, {Max[Cos[t], Sin[t]], Max[1, t]}] -->
+
+---
+
+A reduction that inspects its entries is held until the parameter has a value:
+
+```wl
+least = ArrayIndexReduce[First @* Sort, "a [b]", Function[t, {{Cos[t], Sin[t]}, {1, t}}]]
+```
+
+<!-- => Function[t, ArrayIndexReduce[First @* Sort, "a [b]", {{Cos[t], Sin[t]}, {1, t}}]] -->
+
+Applying the result reduces the values:
+
+```wl
+least[0]
+```
+
+<!-- => {0, 0} -->
+
+---
+
+Such a reduction materializes any other lazy container, and the entries of the result take a value at a point:
 
 ```wl
 ArrayIndexReduce["max", "a [b]", Piecewise[{{{{1, 2}, {3, 4}}, z < 0}}, {{5, 6}, {7, 8}}]] /. z -> 1

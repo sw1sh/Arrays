@@ -340,6 +340,30 @@ ArrayMaterialize[rotation]
 
 <!-- => {{Function[th, Cos[th]], Function[th, -Sin[th]]}, {Function[th, Sin[th]], Function[th, Cos[th]]}} -->
 
+An operation on a function gives a function, whose value at an argument is what the operation gives of the value there. Algebra is computed at the parameter:
+
+```wl
+ArrayTranspose[rotation, {2, 1}]
+```
+
+<!-- => Function[th, {{Cos[th], Sin[th]}, {-Sin[th], Cos[th]}}] -->
+
+Anything else may answer otherwise for a symbol than for a value. [PrimeQ]() of a symbol is [False](), so the test is held until the parameter has a value:
+
+```wl
+prime = ArrayMap[PrimeQ, Function[n, {n, n + 1, n + 2}]]
+```
+
+<!-- => Function[n, ArrayMap[PrimeQ, {n, n + 1, n + 2}]] -->
+
+Applying the result tests the values:
+
+```wl
+prime[5]
+```
+
+<!-- => {True, False, True} -->
+
 Where the body defeats both probes, [ArrayDeclareShape]() supplies the shape and admits the function to the tier; it is consulted before the probes, so it also keeps them from evaluating the body:
 
 ```wl

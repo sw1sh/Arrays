@@ -73,7 +73,7 @@ ArrayVector[a_ ? arrayDataQ] := Flatten[a] /; ! innerLevelsQ[a]
 (* A rank-1 lazy container is already a vector, so it passes through before any
    rebuild is attempted: flattening it could only turn a lazy container into a
    materialized one for no gain. *)
-ArrayVector[a_ ? lazyContainerQ] := If[ArrayRank[a] == 1, a, lazyStructuralOp[Flatten, a]]
+ArrayVector[a_ ? lazyContainerQ] := If[ArrayRank[a] == 1, a, lazyStructuralOp[Flatten, ArrayVector, a]]
 
 (* Flattening a deferred structural tree is a reshape to rank 1, and
    Inactive[ArrayReshape] is itself an admitted structural node

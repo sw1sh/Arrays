@@ -403,7 +403,9 @@ primitives: a non-additive `ReduceStep` has no tier-polymorphic form, and neithe
 function of blocks. Honest statement: **additive reductions and contractions
 run on every tier; `Max`, `Variance` and friends require the explicit tier**.
 A lazy operand materializes first, to expressions the function is evaluated
-on, and a symbolic one is declined. Two applications are structural and keep
+on, and a symbolic one is declined. An unapplied `Function` is the exception:
+its elements are unapplied too, so the reduction is made inside it, where they
+have values, and the result is a `Function`. Two applications are structural and keep
 the tier: an elementwise `Times` is the contraction that ties the shared
 axes, and an elementwise function of one operand is `ArrayMap`.
 

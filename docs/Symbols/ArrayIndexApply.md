@@ -31,7 +31,7 @@ RelatedTutorials: [IndexNotation]
 - With no output shape given the result has the shape of the operand, and for several operands it has the axes of all of them in the order they first occur.
 - `"softmax"` in place of *f* gives the exponentials of the entries of each block divided by their sum, the largest entry taken out first so that none overflows. It takes one operand with at least one targeted axis, and an output that keeps every targeted axis.
 - Apart from the blocks the descriptor is read as [ArrayIndexTransform]() reads it: a composite splits or merges, the output orders its axes, an axis only the output names is repeated, and an axis repeated within an input shape is read off the diagonal.
-- A function reads elements, so a lazy container is materialized first and a symbolic one is declined. Two applications keep every tier: [Times]() with no targeted axis is a contraction, as [ArrayIndexContract]() writes it, and a function of one operand with no targeted axis is mapped by [ArrayMap]().
+- A function reads elements. An unapplied [Function]() gives a [Function]() of the result, and one that inspects its blocks is called when the parameters have values; several of them share the parameters that have the same name. Any other lazy container is materialized first, and a symbolic one is declined. Two applications keep every tier: [Times]() with no targeted axis is a contraction, as [ArrayIndexContract]() writes it, and a function of one operand with no targeted axis is mapped by [ArrayMap]().
 - A [SparseArray]() gives dense blocks. A function applied elementwise keeps it where [ArrayMap]() or the arithmetic of a [Listable]() function does.
 - A function of a [QuantityArray]() is given the [Quantity]() entries, and entries of one unit that come back come back as a [QuantityArray]().
 - The options are:
@@ -255,7 +255,35 @@ ArrayIndexApply[Exp, "i j", MatrixSymbol["A", {2, 3}]]
 
 ---
 
-A function of the blocks of a lazy container is evaluated on its materialized entries, which take a value at a point:
+Beside an unapplied [Function]() the result is a function of its parameter:
+
+```wl
+ArrayIndexApply[Plus, "a, a", {Function[t, {Cos[t], 1}], {1, 2}}]
+```
+
+<!-- => Function[t, {1 + Cos[t], 3}] -->
+
+---
+
+A function that inspects its blocks is held until the parameter has a value:
+
+```wl
+sorted = ArrayIndexApply[Sort, "a [b]", Function[t, {{3, t}, {t, 1}}]]
+```
+
+<!-- => Function[t, ArrayIndexApply[Sort, "a [b]", {{3, t}, {t, 1}}]] -->
+
+Applying the result sorts the values:
+
+```wl
+sorted[2]
+```
+
+<!-- => {{2, 3}, {1, 2}} -->
+
+---
+
+A function of the blocks of any other lazy container is evaluated on its materialized entries, which take a value at a point:
 
 ```wl
 ArrayIndexApply[Total, "a [b] -> a", Piecewise[{{{{1, 2}, {3, 4}}, z < 0}}, {{5, 6}, {7, 8}}]] /. z -> 1

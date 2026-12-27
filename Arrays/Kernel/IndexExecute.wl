@@ -4,6 +4,7 @@ PackageScope[indexPlanExpression]
 PackageScope[indexExecutePlan]
 PackageScope[indexExecuteReduction]
 PackageScope[indexExecuteApplication]
+PackageScope[indexReadElements]
 PackageScope[indexNativeOperands]
 PackageScope[indexContainerData]
 
@@ -416,7 +417,26 @@ indexExecutePlan[plan_Association, arrays_List, inactive_ : False] := Module[
    over any other expression, and the result substitutes to the value the
    function has at a point - where mapping it over an interpolation's grid would
    interpolate between values of the function instead.  A symbolic container has
-   no elements to give, and is refused by the symbol that was called. *)
+   no elements to give, and is refused by the symbol that was called.
+
+   The elements of an unapplied Function are unapplied, and the operation is made
+   inside it (lazyCall).  execute is the operation on a list of operands, call what
+   makes a pure function of the operands in a Hold that writes it as the caller
+   did, and numbers what algebraicNumbers says of the function that is called. *)
+
+indexReadElements[execute_, call_, numbers_, plan_Association, operands_List] := With[
+    {bound = Flatten[Position[operands, _ ? lazyBoundQ, {1}, Heads -> False]]},
+    If[ bound === {},
+        execute[operands],
+        lazyCall[
+            execute[ReplacePart[operands, Thread[bound -> {##}]]] &,
+            call[slottedOperands[operands, bound]],
+            numbers,
+            operands[[bound]],
+            plan["OutputDimensions"]
+        ]
+    ]
+]
 
 indexExplicitOperands[sym_Symbol, f_, operands_List] := MapIndexed[
     Function[{operand, position},

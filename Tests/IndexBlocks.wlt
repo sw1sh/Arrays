@@ -253,6 +253,30 @@ VerificationTest[
     TestID -> "indexblocks-sparse-operands-count-their-background"
 ]
 
+(* A list of sparse rows, or of arrays with units, gives a function the entries
+   and not the rows. *)
+VerificationTest[
+    With[{rows = {SparseArray[{2, 0, 3}], SparseArray[{0, 1, 0}]}, lengths = {QuantityArray[{2, 1}, "Meters"], QuantityArray[{3, 4}, "Meters"]}},
+        {
+            ArrayIndexReduce[First @* Sort, "i [j]", rows],
+            ArrayIndexReduce[Last @* Sort, "[i] j", rows],
+            ArrayIndexApply[Reverse @* Sort, "i [j]", rows],
+            ArrayIndexApply[Order, "i j, i j", {rows, {{1, 1, 1}, {1, 1, 1}}}],
+            ArrayIndexReduce[First @* Sort, "i j [k]", {rows, {{4, 5, 6}, {7, 8, 9}}}],
+            Normal[ArrayIndexReduce[Last @* Sort, "i [j]", lengths]]
+        }
+    ],
+    {
+        {0, 0},
+        {2, 1, 3},
+        {{3, 2, 0}, {1, 0, 0}},
+        {{-1, 1, -1}, {1, 0, 1}},
+        {{0, 0}, {4, 7}},
+        {Quantity[2, "Meters"], Quantity[4, "Meters"]}
+    },
+    TestID -> "indexblocks-operands-with-atoms-for-rows"
+]
+
 VerificationTest[
     {
         Map[Developer`PackedArrayQ[ArrayIndexReduce[#, "a [b]", Developer`ToPackedArray[$rn]]] &, {"sum", "mean", "max", "var", "prod"}],

@@ -24,7 +24,7 @@ RelatedGuides: [Arrays]
 - Wrapper containers, [QuantityArray]() included, pad their materialized data, losing the wrapper.
 - A lazy container pads the arrays it stands for and stays lazy: the body of a [Function](), the branch values of a [Piecewise](), the value grid of an [InterpolatingFunction](). A lazy head with no such rebuild, such as a [ParametricFunction](), materializes first.
 - [PadArray]() of a deferred array such as <code>[Inactive]()[[Transpose]()][...]</code> is itself a deferred array, which [ArrayMaterialize]() computes.
-- Symbolic containers are not padded; [PadArray]() stays unevaluated on them.
+- Symbolic containers, and lists of them, are not padded; [PadArray]() stays unevaluated on them.
 
 ## Basic Examples
 

@@ -2333,4 +2333,20 @@ VerificationTest[
     TestID -> "indexcontract-random-contractions-match-the-definition"
 ]
 
+(* A list of symbolic vectors is a matrix, whose second axis is within them. *)
+VerificationTest[
+    With[{rows = {VectorSymbol["u", 2], VectorSymbol["v", 2]}, matrix = {{1, 2}, {3, 4}}, values = {VectorSymbol["u", 2] -> {5, 6}, VectorSymbol["v", 2] -> {7, 8}}},
+        Map[
+            Function[descriptor,
+                With[{waiting = ArrayIndexContract[descriptor, {rows, matrix}]},
+                    {! FreeQ[waiting, _VectorSymbol], ArrayMaterialize[waiting /. values] === ArrayIndexContract[descriptor, {rows /. values, matrix}]}
+                ]
+            ],
+            {"i j, j k -> i k", "i j, k i -> j k", "i j, i j ->", "i j, j k -> k i"}
+        ]
+    ],
+    ConstantArray[True, {4, 2}],
+    TestID -> "indexcontract-a-list-of-symbolic-vectors-is-a-matrix"
+]
+
 EndTestSection[]

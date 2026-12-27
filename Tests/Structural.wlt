@@ -116,12 +116,432 @@ VerificationTest[
     TestID -> "structural-contract-symbolic-inactive"
 ]
 
+(* TensorContract refuses a group that is not a pair with a message over an operand
+   that is still to be given, so the node waits inactive, as it does over a set. *)
+VerificationTest[
+    With[{m = MatrixSymbol["M", {2, 3}], reshaped = Inactive[ArrayReshape][{1, 2, 3, 4}, {2, 2}]},
+        {
+            ArrayContract[m, {{1}}],
+            ArrayDimensions[ArrayContract[m, {{1}}]],
+            ArrayDimensions[ArrayContract[ArraySymbol["T", {2, 2, 2}], {{1, 2, 3}}]],
+            ArrayMaterialize[ArrayReplaceAll[ArrayContract[m, {{1}}], m -> {{1, 2, 3}, {4, 5, 6}}]],
+            ArrayMaterialize[ArrayContract[reshaped, {{1}}]],
+            ArrayMaterialize[SimplifyArray[Inactive[TensorContract][reshaped, {{2}}]]],
+            ArrayMaterialize[Inactive[ArrayContract][Inactive[Transpose][reshaped, {2, 1}], {{1}}]],
+            ArrayMaterialize[ArrayIndexContract["(i j) -> j", {{1, 2, 3, 4}}, {"i" -> 2}, "Inactive" -> True]]
+        }
+    ],
+    {Inactive[TensorContract][MatrixSymbol["M", {2, 3}], {{1}}], {3}, {}, {5, 7, 9}, {4, 6}, {3, 7}, {3, 7}, {4, 6}},
+    TestID -> "structural-contract-one-operand-still-to-be-given"
+]
+
+(* Levels of different dimensions do not contract together.  Over a product
+   TensorContract answers all the same, with the trace of the square that fits or
+   with a Dot that does not evaluate. *)
+$wide = {{1, 2, 3}, {4, 5, 6}}
+
+(* every message of the expression, where General::stop would hold back all but three *)
+SetAttributes[everyMessage, HoldFirst]
+everyMessage[expr_] := WithCleanup[Off[General::stop], expr, On[General::stop]]
+
+VerificationTest[
+    everyMessage @ With[{sparse = SparseArray[$wide], square = {{1, 2}, {3, 4}}, node = Inactive[TensorProduct]},
+        Map[
+            Apply[ArrayContract[#1, #2] === Inactive[TensorContract][#1, #2] &],
+            {
+                {node[$wide, {1, 2}], {{2, 3}}},
+                {node[$wide, square], {{1, 2}}},
+                {node[$wide, square], {{1, 2}, {3}}},
+                {node[$wide, square, {1, 2, 3}], {{1, 3, 5}}},
+                {node[sparse, square], {{1, 2}}},
+                {node[sparse, SparseArray[square]], {{2, 3}}},
+                {node[NumericArray[$wide, "Integer8"], square], {{2, 3}}},
+                {node[QuantityArray[$wide, "Meters"], square], {{2, 3}}},
+                {node[SymbolicDeltaProductArray[{3, 3}, {{1, 2}}], square], {{2, 3}}},
+                {node[MatrixSymbol["M", {2, 3}], square], {{2, 3}}},
+                {$wide, {{1, 2}}},
+                {sparse, {{1, 2}}},
+                {MatrixSymbol["M", {2, 3}], {{1, 2}}},
+                {Function[u, {{u, 1, 2}, {3, 4, u}}], {{1, 2}}}
+            }
+        ]
+    ],
+    ConstantArray[True, 14],
+    ConstantArray[ArrayContract::dims, 14],
+    TestID -> "structural-contract-levels-of-different-dimensions"
+]
+
+(* What is not known is not compared: a symbolic extent, the levels of a symbol
+   without dimensions and those after it, the levels of an array with no elements. *)
+VerificationTest[
+    With[{node = Inactive[TensorProduct]},
+        {
+            ArrayContract[node[MatrixSymbol["M", {n, n}], VectorSymbol["v", n]], {{2, 3}}],
+            ArrayContract[node[ArraySymbol["T"], $wide], {{1, 2}}],
+            ArrayContract[node[node[ArraySymbol["T"], {1, 2}], $wide], {{1, 3}}],
+            ArrayContract[node[{}, $wide], {{1, 2}}]
+        }
+    ],
+    With[{node = Inactive[TensorProduct]},
+        {
+            TensorContract[node[MatrixSymbol["M", {n, n}], VectorSymbol["v", n]], {{2, 3}}],
+            TensorContract[node[ArraySymbol["T"], $wide], {{1, 2}}],
+            TensorContract[node[ArraySymbol["T"], {1, 2}, $wide], {{1, 3}}],
+            {}
+        }
+    ],
+    TestID -> "structural-contract-unknown-dimensions-are-not-compared"
+]
+
+(* A list of symbolic arrays has the levels of its elements too, as ArrayDimensions
+   counts them, so the contraction waits for their values.  TensorContract reads the
+   slots so and contracts without those levels: it answers for other levels than the
+   ones named, and past the last one of the list it takes down the kernel. *)
+$rows = {VectorSymbol["u", 2], VectorSymbol["v", 2]};
+
+$rowValues = {VectorSymbol["u", 2] -> {5, 6}, VectorSymbol["v", 2] -> {7, 8}};
+
+VerificationTest[
+    With[{square = {{1, 2}, {3, 4}}, node = Inactive[TensorProduct]},
+        Map[
+            Apply[
+                Function[{operands, c},
+                    With[{waiting = ArrayContract[operands, c], tree = Inactive[TensorContract][operands, c], values = ArrayContract[operands /. $rowValues, c]},
+                        {
+                            waiting === tree, Head[ArrayMaterialize[tree]] === ArrayMaterialize,
+                            ArrayDimensions[waiting] === ArrayDimensions[values] || ! ArrayQ[values],
+                            ArrayMaterialize[waiting /. $rowValues] === values
+                        }
+                    ]
+                ]
+            ],
+            {
+                {node[$rows, {1, 1}], {{2, 3}}}, {node[$rows, {1, 1}], {{1, 3}}}, {node[$rows, {1, 1}], {{1, 2}}},
+                {node[{1, 1}, $rows], {{1, 3}}}, {node[$rows, square], {{2, 3}}}, {node[$rows, square], {{1, 4}, {2, 3}}},
+                {node[$rows, $rows], {{1, 3}, {2, 4}}}, {node[SparseArray[square], $rows], {{2, 3}}}, {node[$rows, 3], {{1, 2}}},
+                {node[{{1, 2}, VectorSymbol["u", 2]}, square], {{2, 3}}}, {node[$rows, square], {{1}}}, {node[$rows, SymbolicIdentityArray[{2}]], {{2, 3}}}
+            }
+        ]
+    ],
+    ConstantArray[True, {12, 4}],
+    TestID -> "structural-contract-list-of-symbolic-arrays"
+]
+
+(* The levels of a delta and of a node among the elements of a list are not counted,
+   and a slot there is one that the operands do not have. *)
+VerificationTest[
+    everyMessage @ With[{node = Inactive[TensorProduct], ones = SymbolicOnesArray[{2}], swapped = Inactive[Transpose][{{1, 2}, {3, 4}}]},
+        Join[
+            Map[MatchQ[ArrayContract[node[#, {1, 1}], {{2, 3}}], Inactive[TensorContract][_, {{2, 3}}]] &, {{ones, ones}, {swapped, swapped}, $rows /. $rowValues}],
+            Map[MatchQ[ArrayContract[node[#, {1, 1}], {{1, 9}}], Inactive[TensorContract][_, {{1, 9}}]] &, {{ones, ones}, $rows}],
+            {MatchQ[ArrayMaterialize[Inactive[TensorContract][node[{ones, ones}, {1, 1}], {{1, 3}}]], HoldPattern[ArrayMaterialize[_]]]}
+        ]
+    ],
+    {True, True, False, True, True, True},
+    {TensorContract::lvrank, TensorContract::lvrank, TensorContract::lvrank, TensorContract::lvrank, TensorContract::lvrank},
+    TestID -> "structural-contract-slots-past-a-list-of-arrays"
+]
+
+(* No inactive delta is left to the kernel within a list either. *)
+VerificationTest[
+    With[{node = Inactive[TensorProduct], contract = Inactive[TensorContract], one = SymbolicIdentityArray[{2}], off = Inactive[SymbolicIdentityArray][{2}]},
+        Map[
+            Function[compute, compute[{off, off}] === compute[{one, one}] && FreeQ[compute[{off, off}], Inactive[SymbolicIdentityArray]]],
+            {
+                ArrayContract[node[#, {1, 1}], {{1, 2}}] &, ArrayContract[node[#, {1, 1}], {}] &, ArrayContract[node[SparseArray[#], {1, 1}], {{1, 2}}] &,
+                ArrayMaterialize[node[#, {1, 1}]] &, ArrayMaterialize[contract[node[#, {1, 1}], {{1, 2}}]] &
+            }
+        ]
+    ],
+    ConstantArray[True, 5],
+    TestID -> "structural-inactive-deltas-in-a-list"
+]
+
+(* The elements of a list of symbolic arrays are in its elements. *)
+VerificationTest[
+    {
+        ArrayPart[$rows, {2}],
+        ArrayPart[$rows, {All, 1}],
+        ArrayPart[$rows, {2, 1}] === ArrayPart[VectorSymbol["v", 2], {1}],
+        ArrayPart[{{1, 2}, VectorSymbol["u", 2]}, {1 ;; 2, 2}],
+        ArrayPart[{MatrixSymbol["m", {2, 3}], MatrixSymbol["n", {2, 3}]}, {All, 2, 3}],
+        ArrayMap[f, $rows],
+        ArrayMap[f, $rows, {2}],
+        ArrayMap[f, $rows, {1}],
+        ArrayMap[f, {{1, 2}, VectorSymbol["u", 2]}],
+        ArrayMap[f, {{VectorSymbol["u", 2], 1}, {1, 1}}],
+        ArrayMap[f, {{VectorSymbol["u", 2], 1}, {1, 1}}, {1}]
+    },
+    With[{u = VectorSymbol["u", 2], v = VectorSymbol["v", 2]},
+        {
+            v, {ArraySymbol["u"[1], {}], ArraySymbol["v"[1], {}]}, True, {2, ArraySymbol["u"[2], {}]},
+            {ArrayPart[MatrixSymbol["m", {2, 3}], {2, 3}], ArrayPart[MatrixSymbol["n", {2, 3}], {2, 3}]},
+            {f[u], f[v]}, {f[u], f[v]}, {f[u], f[v]}, {{f[1], f[2]}, f[u]}, {{f[u], f[1]}, {f[1], f[1]}}, {f[{u, 1}], f[{1, 1}]}
+        }
+    ],
+    TestID -> "structural-part-and-map-of-a-list-of-symbolic-arrays"
+]
+
+(* A tree is left as it is with a contraction in it that is declined, after one
+   message and without the product under the contraction being built. *)
+VerificationTest[
+    everyMessage @ With[{square = {{1, 2}, {3, 4}}, node = Inactive[TensorProduct], contract = Inactive[TensorContract]},
+        With[{
+            tree = contract[node[$wide, square], {{2, 3}}],
+            trees = {
+                contract[node[$wide, square], {{2, 3}}],
+                contract[node[SparseArray[$wide], square], {{1, 2}}],
+                contract[node[NumericArray[$wide, "Integer8"], square], {{2, 3}}],
+                Inactive[ArrayContract][node[$wide, square], {{2, 3}}],
+                Inactive[Transpose][contract[node[contract[node[$wide, square], {{2, 3}}], square], {{2, 3}}], {2, 1}]
+            }
+        },
+            {
+                Map[ArrayMaterialize[#] === Unevaluated[ArrayMaterialize[#]] &, trees],
+                ArrayMap[f, tree] === Unevaluated[ArrayMap[f, tree]],
+                ArrayContract[node[tree, square], {{2, 3}}] === contract[node[tree, square], {{2, 3}}]
+            }
+        ]
+    ],
+    {ConstantArray[True, 5], True, True},
+    ConstantArray[ArrayContract::dims, 7],
+    TestID -> "structural-contract-declined-in-a-tree"
+]
+
+VerificationTest[
+    With[{a = N[Array[Plus, {30, 30}]]},
+        MaxMemoryUsed[ArrayMaterialize[Inactive[TensorContract][Inactive[TensorProduct][a, a], {{1, 7}}]]] < 2 10^6
+    ],
+    True,
+    {TensorContract::lvrank},
+    TestID -> "structural-contract-declined-in-a-tree-builds-no-product"
+]
+
+(* An operand that is a transpose, a reshape or a contraction is computed before the
+   contraction over it, which contracts arrays and never builds their product. *)
+VerificationTest[
+    With[{a = N[Array[Plus, {30, 30}]], b = N[Array[Times, {30, 30}]], node = Inactive[TensorProduct], contract = Inactive[TensorContract]},
+        Map[
+            Function[case,
+                Module[{value, memory},
+                    memory = MaxMemoryUsed[value = ArrayMaterialize[contract[node[First[case], b], {{2, 3}}]]];
+                    {memory < 2 10^6, Max[Abs[Normal[value] - Last[case]]] < 10^-6}
+                ]
+            ],
+            {
+                {Inactive[Transpose][a, {2, 1}], Transpose[a] . b},
+                {Inactive[ArrayReshape][Flatten[a], {30, 30}], a . b},
+                {Inactive[Transpose][SparseArray[a], {2, 1}], Transpose[a] . b},
+                {Inactive[Transpose][contract[node[a, b], {{2, 3}}], {2, 1}], Transpose[a . b] . b},
+                {Inactive[Dot][a, b], a . b . b}
+            }
+        ]
+    ],
+    ConstantArray[{True, True}, 5],
+    TestID -> "structural-contract-tree-operands-computed-first"
+]
+
+(* TensorContract does not know that a symbolic scalar has no slots.  Beside arrays
+   it is a factor of what they contract to, and a node that stands keeps it. *)
+VerificationTest[
+    With[{square = {{1, 2}, {3, 4}}, m = MatrixSymbol["M", {2, 2}], node = Inactive[TensorProduct], contract = Inactive[TensorContract]},
+        {
+            Map[Normal @* ArrayMaterialize, {
+                contract[node[x, square, square], {{2, 3}}],
+                contract[node[SparseArray[square], x, square], {{2, 3}}],
+                contract[node[x, y, square], {{1, 2}}],
+                contract[node[x, square, square, {1, 2}], {{2, 5}}],
+                contract[node[contract[node[{{x, 1}, {2, x}}, {1, 2}], {{1, 2}}], square], {{1, 2}}],
+                SimplifyArray[contract[node[x, square, square], {{2, 3}}]]
+            }],
+            SimplifyArray[contract[node[x, m, square], {{2, 3}}]],
+            ArrayMaterialize[ArrayReplaceAll[SimplifyArray[contract[node[x, m, square], {{2, 3}}]], m -> square]]
+        }
+    ],
+    With[{square = {{1, 2}, {3, 4}}},
+        {
+            {x square . square, x square . square, 5 x y, x TensorProduct[square . {1, 2}, square], 2 x {1, 2} . square, x square . square},
+            TensorContract[Inactive[TensorProduct][x, MatrixSymbol["M", {2, 2}], square], {{2, 3}}],
+            x square . square
+        }
+    ],
+    TestID -> "structural-contract-scalar-factors-in-a-tree"
+]
+
+VerificationTest[
+    With[{node = Inactive[TensorProduct][x, {{1, 2}, {3, 4}}, $wide], contract = Inactive[TensorContract]},
+        SimplifyArray[contract[node, {{2, 5}}]] === contract[node, {{2, 5}}]
+    ],
+    True,
+    {TensorContract::lvrank},
+    TestID -> "structural-contract-declined-keeps-its-factor"
+]
+
 VerificationTest[
     With[{contraction = ArrayContract[Inactive[TensorProduct][VectorSymbol["u", 2], VectorSymbol["w", 2]], {{1, 2}}]},
         {MatchQ[contraction, TensorContract[Inactive[TensorProduct][__], _]], ArrayDimensions[contraction]}
     ],
     {True, {}},
     TestID -> "structural-contract-operand-set-tensor-product"
+]
+
+(* The contractions that TensorContract does not take.  Over an inactive product it
+   takes down the kernel tracing a SparseArray that stores nothing on the diagonal,
+   as LeviCivitaTensor[3], and does not come back tracing a SymmetrizedArray. *)
+$levi = LeviCivitaTensor[3]
+$leviSymmetrized = LeviCivitaTensor[3, SymmetrizedArray]
+$square = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}
+$fourLevels = SparseArray[{{1, 2, 3, 1} -> 5, {2, 1, 1, 2} -> 7, {3, 2, 2, 3} -> 1, {1, 3, 1, 2} -> 4}, {3, 3, 3, 3}]
+
+VerificationTest[
+    Map[
+        Function[case, With[{product = Inactive[TensorProduct] @@ First[case], pairs = Last[case]},
+            With[{dense = ArrayContract[Map[Normal, product], pairs]},
+                Map[Normal[#] === dense &, {
+                    ArrayContract[product, pairs],
+                    ArrayMaterialize[Inactive[TensorContract][product, pairs]],
+                    ArrayMaterialize[SimplifyArray[Inactive[TensorContract][product, pairs]]]
+                } /. HoldPattern[ArrayMaterialize[x_]] :> x]
+            ]
+        ]],
+        {
+            {{$levi, {1, 2, 3}}, {{2, 3}}},
+            {{$levi, {1, 2, 3}}, {{1, 3}}},
+            {{{1, 2, 3}, $levi}, {{3, 4}}},
+            {{$levi, $square}, {{2, 3}, {1, 4}}},
+            {{$levi, $levi}, {{2, 3}, {5, 6}, {1, 4}}},
+            {{2, $levi, $square}, {{1, 2}, {3, 4}}},
+            {{$levi, {1, 2, 3}}, {{3, 2}, {4}, {1}}},
+            {{$fourLevels, {1, 2, 3}}, {{2, 3}}},
+            {{$fourLevels, {1, 2, 3}}, {{2, 3}, {1, 4}}},
+            {{{1, 2, 3}, $fourLevels, $square}, {{1, 2}, {4, 5}, {3, 6}}},
+            {{$leviSymmetrized, {1, 2, 3}}, {{2, 3}}},
+            {{$square, $leviSymmetrized}, {{4, 5}, {2, 3}}},
+            {{$leviSymmetrized, $levi}, {{1, 3}, {5, 6}}}
+        }
+    ],
+    ConstantArray[True, {13, 3}],
+    TestID -> "structural-contract-group-within-an-operand"
+]
+
+VerificationTest[
+    With[{node = ArrayContract[Inactive[TensorProduct][$levi, MatrixSymbol["M", {3, 3}]], {{2, 3}}]},
+        {
+            Map[Head, {
+                ArrayContract[Inactive[TensorProduct][$levi, {1, 2, 3}], {{2, 3}}],
+                ArrayContract[Inactive[TensorProduct][$leviSymmetrized, {1, 2, 3}], {{2, 3}}]
+            }],
+            Head[node],
+            ArrayDimensions[node],
+            Normal[ArrayMaterialize[ArrayReplaceAll[node, MatrixSymbol["M", {3, 3}] -> $square]]],
+            Head[ArrayContract[Inactive[TensorProduct][$levi, MatrixSymbol["M", {3, 3}]], {{3, 4}}]]
+        }
+    ],
+    {{SparseArray, SymmetrizedArray}, Inactive[TensorContract], {3, 3, 3}, ConstantArray[0, {3, 3, 3}], TensorContract},
+    TestID -> "structural-contract-group-within-an-operand-containers"
+]
+
+(* Of one structured array TensorContract takes pairs alone: a one-slot sum over a
+   SymmetricMatrix it answers with the trace, and two of them take down the kernel. *)
+$structuredMatrices = {
+    SymmetricMatrix[{{1, 2, 3}, {2, 4, 5}, {3, 5, 6}}],
+    HermitianMatrix[{{1, 2 I, 3}, {-2 I, 4, 5}, {3, 5, 6}}],
+    UpperTriangularMatrix[{{1, 2, 3}, {0, 4, 5}, {0, 0, 6}}],
+    LowerTriangularMatrix[{{1, 0, 0}, {2, 4, 0}, {3, 5, 6}}],
+    DiagonalMatrix[{1, 2, 3}, TargetStructure -> "Structured"],
+    BlockDiagonalMatrix[{{{1, 2}, {3, 4}}, {{5}}}],
+    PermutationMatrix[{2, 3, 1}],
+    CauchyMatrix[{1, 2, 3}, {4, 5, 6}],
+    SymmetrizedArray[{{1, 1} -> 1, {1, 2} -> 2, {2, 3} -> 5}, {3, 3}, Symmetric[{1, 2}]],
+    SymmetrizedArray[{{1, 2} -> 2, {2, 3} -> 5}, {3, 3}, Antisymmetric[{1, 2}]]
+}
+
+VerificationTest[
+    Map[
+        Function[a, With[{list = Normal[a]},
+            Normal[{
+                ArrayContract[a, {{1}}],
+                ArrayContract[a, {{2}}],
+                ArrayContract[a, {{1}, {2}}],
+                ArrayContract[a, {{1, 2}}],
+                ArrayContract[Inactive[TensorProduct][a], {{1}}],
+                ArrayContract[Inactive[TensorProduct][a, {1, 2, 3}], {{2}, {3}}],
+                ArrayMaterialize[Inactive[TensorContract][a, {{1}}]],
+                ArrayMaterialize[Inactive[TensorContract][Inactive[Transpose][a, {2, 1}], {{1}}]],
+                SimplifyArray[Inactive[TensorContract][a, {{1}}]],
+                ArrayIndexContract["i j -> j", {a}],
+                ArrayIndexContract["i j -> ", {a}],
+                ArrayMaterialize[ArrayIndexContract["i j -> i", {a}, "Inactive" -> True]],
+                ArrayIndexReduce["sum", "i j -> j", a],
+                ArrayIndexReduce["mean", "i j -> i", a]
+            }] === {
+                Total[list], Total[list, {2}], Total[list, 2], Tr[list],
+                Total[list], 6 Total[list, {2}],
+                Total[list], Total[list, {2}],
+                Total[list],
+                Total[list], Total[list, 2],
+                Total[list, {2}],
+                Total[list], Total[list, {2}] / 3
+            }
+        ]],
+        $structuredMatrices
+    ],
+    ConstantArray[True, 10],
+    TestID -> "structural-contract-sums-over-structured-matrices"
+]
+
+(* The kernel exits asking an expression that holds an inactive delta for its
+   dimensions, so none is left where it would. *)
+VerificationTest[
+    With[{delta = Inactive[SymbolicDeltaProductArray][{3, 3}, {{1, 2}}], ones = Inactive[SymbolicOnesArray][{3}], v = {1, 2, 3}},
+        With[{turned = Inactive[Transpose][delta, {2, 1}]},
+            Map[Normal, {
+                ArrayMaterialize[Inactive[TensorProduct][v, delta]],
+                ArrayMaterialize[Inactive[TensorProduct][v, Inactive[Identity][SymbolicDeltaProductArray[{3, 3}, {{1, 2}}]]] /. Inactive[Identity][x_] :> x],
+                ArrayMaterialize[Inactive[TensorProduct][v, ones]],
+                ArrayMaterialize[Inactive[TensorProduct][NumericArray[v, "Integer8"], delta]],
+                ArrayContract[Inactive[TensorProduct][v, turned], {{1, 2}}],
+                ArrayMaterialize[Inactive[TensorContract][Inactive[TensorProduct][v, turned], {{1, 2}}]],
+                ArrayMaterialize[Inactive[TensorContract][Inactive[TensorProduct][v, Inactive[TensorProduct][$square, delta]], {{1, 2}, {3, 4}}]],
+                SimplifyArray[Inactive[TensorContract][delta, {{1, 2}}]],
+                SimplifyArray[Inactive[TensorContract][Inactive[TensorProduct][v, delta], {{1, 2}}]],
+                ArrayMaterialize[ArrayReplaceAll[ArrayContract[Inactive[TensorProduct][turned, MatrixSymbol["M", {3, 3}]], {{2, 3}}], MatrixSymbol["M", {3, 3}] -> $square]]
+            }]
+        ]
+    ],
+    With[{v = {1, 2, 3}, unit = IdentityMatrix[3]},
+        {
+            TensorProduct[v, unit], TensorProduct[v, unit], TensorProduct[v, {1, 1, 1}], TensorProduct[v, unit],
+            v, v, v . $square, 3, v, $square
+        }
+    ],
+    TestID -> "structural-inactive-delta-in-a-tree"
+]
+
+(* Part of a SymmetrizedArray answers a Span or a list of positions for another
+   level, or by a list of SymmetrizedArrays, and Transpose does not survive its
+   diagonal. *)
+VerificationTest[
+    With[{a = SymmetrizedArray[{{1, 2} -> 2, {1, 3} -> 7, {2, 3} -> 5}, {3, 3}, Antisymmetric[{1, 2}]], b = SymmetrizedArray[{{1, 1, 2} -> 3, {2, 3, 3} -> 5}, {3, 3, 3}, Symmetric[{2, 3}]]},
+        {
+            Map[Normal[ArrayPart[a, #]] === Part[Normal[a], Sequence @@ #] &,
+                {{1 ;; All, 2}, {2 ;; 3, 1 ;; 2}, {{3, 1}, All}, {All, {2, 1}}, {{1, 1}, 3}, {-1, 2 ;; 3}, {{}, 1}, {2, {}}, {2}, {All, 1}, {3, 1}}],
+            Map[Normal[ArrayPart[b, #]] === Part[Normal[b], Sequence @@ #] &,
+                {{1 ;; All, 2}, {All, {1, 3}}, {All, All, {2, 1}}, {2, 1 ;; 2, {3, 3}}, {{2, 1}, 3, 1 ;; All}, {1, {}, 1}, {1}, {All, 3, All}}],
+            Map[Head, {ArrayPart[a, {2}], ArrayPart[b, {1}], ArrayPart[b, {All, 3, All}]}],
+            Map[ArrayPart[#, {{}, 1}] &, Append[Most[Most[$structuredMatrices]], QuantityArray[$square, "Meters"]]],
+            Normal[ArrayTranspose[SymmetrizedArray[{{1, 1} -> 4, {1, 2} -> 2}, {3, 3}, Symmetric[{1, 2}]], {1, 1}]],
+            Normal[ArrayTranspose[a, {1, 1}]],
+            Normal[ArrayTranspose[b, {1, 2, 2}]]
+        }
+    ],
+    {
+        ConstantArray[True, 11], ConstantArray[True, 8],
+        {SymmetrizedArray, SymmetrizedArray, SymmetrizedArray},
+        ConstantArray[{}, 9],
+        {4, 0, 0}, {0, 0, 0}, {{0, 0, 0}, {0, 0, 5}, {0, 0, 0}}
+    },
+    TestID -> "structural-part-and-diagonal-of-a-symmetrizedarray"
 ]
 
 VerificationTest[
@@ -1813,6 +2233,134 @@ VerificationTest[
     ],
     True,
     TestID -> "structural-batch-pair-in-any-slot-order"
+]
+
+(* Nothing moves in an array of one element, so a permutation of its levels is the
+   array and a contraction its element, in whichever form it is asked for. *)
+VerificationTest[
+    With[{a = Developer`ToPackedArray[{{{2.5}}}], b = Developer`ToPackedArray[{{{{7}}}}], node = Inactive[TensorProduct]},
+        {
+            Map[ArrayTranspose[a, #] &, {{2, 3, 1}, {3, 2, 1}, {2, 1}, 1 <-> 3, Cycles[{{1, 2, 3}}], 1, -1}],
+            Map[ArrayTranspose[b, #] &, {{4, 3, 2, 1}, {1, 1, 2, 2}, {1, 1, 1, 1}, {1, 2, 1, 3}}],
+            Map[Normal[ArrayTranspose[#, {2, 3, 1}]] &, {{{{1/3}}}, {{{x}}}, SparseArray[{{{4}}}]}],
+            With[{transposed = ArrayTranspose[NumericArray[{{{5}}}, "Integer16"], {3, 1, 2}]}, {NumericArrayType[transposed], Normal[transposed]}],
+            Map[ArrayContract[a, #] &, {{{1, 2}}, {{3, 1}}, {{2}}, {{2, 3, 1}}, {{1}, {3, 2}}, {{3}, {1}, {2}}}],
+            ArrayContract[NumericArray[b, "Integer64"], {{4, 1}, {3}}],
+            Map[ArrayMaterialize, {
+                Inactive[Transpose][a, {2, 3, 1}],
+                Inactive[Transpose][node[a, {{2.}}], {5, 4, 3, 2, 1}],
+                Inactive[TensorContract][Inactive[Transpose][b, {2, 3, 4, 1}], {{4, 2}}],
+                Inactive[Transpose][Inactive[TensorContract][node[b, {{3}}], {{2, 5}}], {2, 1}]
+            }],
+            {ArrayIndexTransform["a b c -> c a b", a], ArrayIndexContract["a b c, c -> b a", {a, {2.}}], ArrayIndexReduce["max", "a b c -> c b", a]}
+        }
+    ],
+    {
+        ConstantArray[{{{2.5}}}, 7],
+        {{{{{7}}}}, {{7}}, {7}, {{{7}}}},
+        {{{{1/3}}}, {{{x}}}, {{{4}}}},
+        {"Integer16", {{{5}}}},
+        {{2.5}, {2.5}, {{2.5}}, 2.5, 2.5, 2.5},
+        {7},
+        {{{{2.5}}}, {{{{{5.}}}}}, {{7}}, {{{{21}}}}},
+        {{{{2.5}}}, {{5.}}, {{2.5}}}
+    },
+    TestID -> "structural-arrays-of-one-element"
+]
+
+(* None of them is asked of the kernel, which can end over a packed one in three
+   levels or more: Transpose and TensorTranspose do, and TensorContract does where it
+   transposes one.  It may where a group lies within an operand of one element, where
+   the groups over longer levels leave one element for another group to contract, and
+   where three operands or more come to one element. *)
+VerificationTest[
+    Module[{
+            asked = {}, one, ended, a = Developer`ToPackedArray[{{{2.5}}}], row = Developer`ToPackedArray[{{1., 2., 3.}}], first = Developer`ToPackedArray[{{1., 0., 0.}}],
+            slab, tall, node = Inactive[TensorProduct], answers
+        },
+        slab = ArrayReshape[IdentityMatrix[3] + 0., {3, 1, 3}];
+        tall = Developer`ToPackedArray[{{{{1.}}, {{2.}}, {{3.}}}}];
+        one[x_] := (Developer`PackedArrayQ[x] || NumericArrayQ[x]) && ended[Dimensions[x]];
+        ended[dims_] := Length[dims] > 2 && Times @@ dims === 1;
+        Internal`InheritedBlock[{Transpose, TensorTranspose, TensorContract},
+            Unprotect[Transpose, TensorTranspose, TensorContract];
+            Scan[Function[f, f[x_, ___] /; one[x] && (AppendTo[asked, f]; False) := Null], {Transpose, TensorTranspose, TensorContract}];
+            TensorContract[x : _List | _QuantityArray, c_] /; Length[c] > 1 && ended[Delete[Dimensions[x], Position[Dimensions[x], 3]]] && (AppendTo[asked, c]; False) := Null;
+            TensorContract[node[xs__], c_] /; With[{dims = Map[Dimensions, {xs}]},
+                (Length[dims] > 2 && ended[Delete[Join @@ dims, Map[List, Flatten[c]]]] || one[First[{xs}]] && AnyTrue[c, Max[#] < 4 &]) && (AppendTo[asked, node]; False)
+            ] := Null;
+            answers = {
+                ArrayTranspose[a, {2, 3, 1}],
+                ArrayTranspose[NumericArray[a, "Real64"], {2, 3, 1}],
+                QuantityMagnitude[ArrayTranspose[QuantityArray[a, "Meters"], {2, 3, 1}]],
+                ArrayReplaceAll[ArrayTranspose[ArraySymbol["structOne", {1, 1, 1}], {2, 3, 1}], ArraySymbol["structOne", {1, 1, 1}] -> a],
+                ArrayReplaceAll[ArrayTranspose[Piecewise[{{a, structOneTime < 1}}, 2 a], {2, 3, 1}], structOneTime -> 0],
+                ArrayContract[a, {{3, 1}}],
+                ArrayContract[tall, {{4, 1}, {2}}],
+                ArrayMaterialize[Inactive[TensorContract][NumericArray[tall, "Real64"], {{4, 1}, {2}}]],
+                ArrayMaterialize[Inactive[Transpose][a, {2, 3, 1}]],
+                ArrayMaterialize[Inactive[Transpose][Inactive[TensorContract][node[a, {{{{2.}}}}], {{1, 4}}], {3, 5, 1, 2, 4}]],
+                ArrayIndexTransform["a b c -> c a b", a],
+                ArrayIndexContract["a b c, c d -> d b a", {a, {{2.}}}],
+                ArrayContract[node[a, {{1.}, {2.}, {3.}}], {{3, 1}, {4}}],
+                ArrayContract[node[row, first, slab], {{2, 5}, {7, 4}}],
+                Normal[ArrayContract[node[row, first, SparseArray[slab]], {{2, 5}, {7, 4}}]],
+                ArrayMaterialize[Inactive[TensorContract][node[row, SparseArray[first], slab], {{2, 5}, {7, 4}}]],
+                QuantityMagnitude[ArrayMaterialize[Inactive[TensorContract][node[QuantityArray[row, "Meters"], first, slab], {{2, 5}, {7, 4}}]]]
+            }
+        ];
+        {answers, asked}
+    ],
+    {
+        {
+            {{{2.5}}}, NumericArray[{{{2.5}}}, "Real64"], {{{2.5}}}, {{{2.5}}}, {{{2.5}}},
+            {2.5}, {6.}, {6.}, {{{2.5}}}, {{{{{5.}}}}},
+            {{{2.5}}}, {{{5.}}}, {{15.}}, {{{1.}}}, {{{1.}}}, {{{1.}}}, {{{1.}}}
+        },
+        {}
+    },
+    TestID -> "structural-arrays-of-one-element-stay-out-of-the-kernel"
+]
+
+(* The tree of a set with units comes to what ArrayContract makes of it, a
+   QuantityArray also where one of the others is a SparseArray. *)
+VerificationTest[
+    With[{set = Inactive[TensorProduct][QuantityArray[{1., 2.}, "Meters"], QuantityArray[{{1., 0.}, {3., 4.}}, "Seconds"], SparseArray[{{0., 5.}, {7., 0.}}]]},
+        With[{tree = ArrayMaterialize[Inactive[TensorContract][set, {{1, 2}}]]},
+            {Head[tree], tree === ArrayContract[set, {{1, 2}}], QuantityUnit[First[Flatten[tree]]], Normal[QuantityMagnitude[tree]]}
+        ]
+    ],
+    {QuantityArray, True, "Meters" "Seconds", {{{0., 35.}, {49., 0.}}, {{0., 40.}, {56., 0.}}}},
+    TestID -> "structural-tree-of-a-set-with-units"
+]
+
+(* The levels of dimension 1 make no difference to the container of a contracted set:
+   dense where a list is summed with a SparseArray, sparse where the two only stand
+   beside each other. *)
+VerificationTest[
+    With[{
+            sparse = SparseArray[{{0, 2}, {3, 0}}], deep = SparseArray[{{{{0, 2}, {3, 0}}}}], cube = {{{5}}}, column = {{1}, {2}}, node = Inactive[TensorProduct],
+            whole = Function[{arrays, c}, TensorContract[Developer`FromPackedArray[TensorProduct @@ Map[Normal, arrays]], c]]
+        },
+        Map[
+            Apply[Function[{arrays, c}, With[{r = ArrayContract[node @@ arrays, c]}, {Head[r], Normal[r] === whole[arrays, c]}]]],
+            {
+                {{cube, sparse}, {{3}}},
+                {{cube, sparse, column}, {{2, 1}}},
+                {{column, cube, deep}, {{1, 8}}},
+                {{cube, deep}, {{1, 4}, {2, 5}}},
+                {{column, cube, deep}, {{1, 9}, {3, 2}}},
+                {{column, {{{1, 2}}}, cube}, {{1, 5}, {7}}},
+                {{cube, cube}, {{1, 4}, {2, 5}, {3, 6}}},
+                {{sparse, sparse, cube}, {{2, 3}, {6}}}
+            }
+        ]
+    ],
+    {
+        {SparseArray, True}, {SparseArray, True}, {List, True}, {List, True},
+        {List, True}, {List, True}, {Integer, True}, {SparseArray, True}
+    },
+    TestID -> "structural-contract-levels-of-dimension-1"
 ]
 
 EndTestSection[]

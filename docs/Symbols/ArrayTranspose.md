@@ -21,6 +21,7 @@ RelatedGuides: [Arrays]
 - The remaining wrapper containers ([Tabular](), [Dataset](), [EventSeries](), ...) have no native [Transpose]() and transpose their materialized data, losing the wrapper.
 - Applied to a nested [Transpose]() form, active or [Inactive](), [ArrayTranspose]() composes the two permutations into a single [Transpose]() wrapper instead of stacking them.
 - A permutation list that repeats a level takes the diagonal over the levels it merges, as [Transpose]() does. On a [SparseArray]() the diagonal is read off the stored entries and the background is kept, since [Transpose]() itself terminates the kernel on a [SparseArray]() none of whose stored entries lies on that diagonal. The diagonal of a [QuantityArray](), which [Transpose]() does not take, keeps its units.
+- An array of a single element is the same array under every permutation of its levels, and is returned as it is. [Transpose]() is not called on it, since it can terminate the kernel on such an array of three levels or more, packed or a [NumericArray]().
 - A lazy container transposes the value array at every grid point and reinterpolates, staying lazy: an array-valued [InterpolatingFunction]() applied to a symbolic parameter gives another application, and the bare function gives another unapplied [InterpolatingFunction]().
 - Symbolic containers such as [MatrixSymbol]() stay in unevaluated [Transpose]() form, with trivial wrappers removed by [SimplifyArray]().
 - If any dimension of *a* is 0, the result is the empty array `{}`.

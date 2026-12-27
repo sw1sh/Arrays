@@ -186,7 +186,7 @@ indexScalarsQ[values_] := VectorQ[values] && ! ArrayContainerQ[First[values]]
 indexReduceBlocks[reducer_, operand_, kept_Integer] := Module[{x = indexDense[operand], dims, frame, rows, values},
     dims = indexOperandDimensions[x];
     frame = Take[dims, kept];
-    rows = If[dims === {}, {{x}}, ArrayReshape[x, {Times @@ frame, Times @@ Drop[dims, kept]}]];
+    rows = If[dims === {}, {{x}}, ReshapeArray[x, {Times @@ frame, Times @@ Drop[dims, kept]}]];
     values = indexReduceRows[reducer, rows];
     If[ ! indexScalarsQ[values],
         indexFail[ArrayIndexReduce, "shape", {reducer, indexOperandDimensions[First[values]]}, <|"Reducer" -> reducer|>]
@@ -210,7 +210,7 @@ indexFrameRows[batch_List, own_List] := With[{all = Range[Length[batch]]},
         own === all, All,
         own === {}, 1,
         True, With[{missing = Complement[all, own]},
-            Flatten[Transpose[
+            Flatten[permutedLevels[
                 ConstantArray[ArrayReshape[Range[Times @@ batch[[own]]], batch[[own]]], batch[[missing]]],
                 Join[missing, own]
             ]]
@@ -220,7 +220,7 @@ indexFrameRows[batch_List, own_List] := With[{all = Range[Length[batch]]},
 
 indexBlockRows[x_, frame_List, block_List] := If[ frame === {} && block === {},
     {x},
-    ArrayReshape[x, Prepend[block, Times @@ frame]]
+    ReshapeArray[x, Prepend[block, Times @@ frame]]
 ]
 
 (* The function is applied to the aligned arrays at once when it threads over

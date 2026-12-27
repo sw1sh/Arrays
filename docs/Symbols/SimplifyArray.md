@@ -17,7 +17,7 @@ RelatedGuides: [Arrays]
 
 - The trivial wrappers removed are an empty contraction <code>[ArrayContract]()[*t*, {}]</code> or <code>[TensorContract]()[*t*, {}]</code>, a singleton tensor product <code>[TensorProduct]()[*t*]</code>, and an identity transpose <code>[Transpose]()[*t*, {}]</code> or <code>[Transpose]()[*t*, [Cycles]()[{}]]</code>.
 - Both active and [Inactive]() forms of these wrappers are recognized.
-- A nontrivial [TensorContract]() keeps its contraction and simplifies the expression inside.
+- A nontrivial [TensorContract]() keeps its contraction and simplifies the expression inside. A contraction that [TensorContract]() does not take, such as one over a [SymbolicDeltaProductArray]() or of a group that is not a pair, is given to [ArrayContract]().
 - Any other input is returned unchanged.
 - [ArrayTranspose]() and [ArrayContract]() apply [SimplifyArray]() to their results automatically.
 

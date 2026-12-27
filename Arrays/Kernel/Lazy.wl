@@ -988,10 +988,12 @@ netMaterialize[expr_] := indexedMaterialize[expr]
 (* The operation becomes a layer and the net becomes its source, so the result
    is a net of the same kind rather than an array.  FunctionLayer decides what
    is expressible: it refuses to compile Conjugate, for instance, and the
-   refusal surfaces here as Missing rather than as a broken net. *)
+   refusal surfaces here as Missing rather than as a broken net.  It knows the
+   functions of the kernel, which reshape and pad the dense arrays of a net as
+   ReshapeArray and PadArray do. *)
 
 netRebuild[g_, net : $netHeads] := Module[{layer, wired},
-    layer = Quiet @ Check[FunctionLayer[g], $Failed];
+    layer = Quiet @ Check[FunctionLayer[g /. {ReshapeArray -> ArrayReshape, PadArray -> ArrayPad}], $Failed];
     If[layer === $Failed, Return[Missing["NotRebuildable"]]];
     wired = Quiet @ Check[
         NetGraph[<|"source" -> net, "operation" -> layer|>, {"source" -> "operation" -> NetPort["Output"]}],

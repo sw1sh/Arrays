@@ -20,11 +20,11 @@ RelatedGuides: [Arrays]
 - *dims* must be a list of non-negative integers.
 - Explicit containers reshape through [ArrayReshape]() with its semantics: elements are taken in row-major order, excess elements are dropped, and missing elements are filled with 0 or with *pad*.
 - *pad* is an element or one of the rules of [ArrayReshape](), such as `"Fixed"` or `"Periodic"`.
-- The container is preserved wherever [ArrayReshape]() preserves it: a [SparseArray]() stays sparse, a packed array stays packed, and a [QuantityArray]() keeps its wrapper.
+- The container is preserved wherever [ArrayReshape]() preserves it: a [SparseArray]() stays sparse and keeps its background, a packed array stays packed, and a [QuantityArray]() keeps its wrapper.
 - A [NumericArray]() stays a [NumericArray]() of the same element type, also where elements are filled in. Where that type cannot hold *pad*, the result has a type that can, and is a list if no type can.
 - The remaining wrapper containers ([Tabular](), [Dataset](), [EventSeries](), ...) reshape their materialized data, losing the wrapper.
 - A lazy container reshapes the value array at every grid point and reinterpolates, staying lazy: an array-valued [InterpolatingFunction]() applied to a symbolic parameter gives another application, and the bare function gives another unapplied [InterpolatingFunction]().
-- Symbolic containers are not reshaped; [ReshapeArray]() stays unevaluated on them.
+- Symbolic containers, and lists of them, are not reshaped; [ReshapeArray]() stays unevaluated on them.
 
 ## Basic Examples
 

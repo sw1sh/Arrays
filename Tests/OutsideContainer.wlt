@@ -479,10 +479,28 @@ VerificationTest[
         Function[c, With[{contraction = ArrayContract[Inactive[TensorProduct][#1, #2], #3] &},
             {asked[contraction[$gridM, Sequence @@ c]], contraction[$gridM, Sequence @@ c] === contraction[$m, Sequence @@ c]}
         ]],
-        {{$gridN, {{2, 9}}}, {$gridN, {{1, 3}}}, {$gridN, {{2, 3}, {3, 4}}}, {ConstantArray[0., {3, 0}], {{2, 3}}}} /. $gridN -> $n
+        {{$n, {{2, 9}}}, {ConstantArray[0., {3, 0}], {{2, 3}}}}
     ]],
-    ConstantArray[{{}, True}, 4],
+    ConstantArray[{{}, True}, 2],
     TestID -> "outside-malformed-contraction-is-not-asked"
+]
+
+(* Levels of different dimensions do not contract together, and the container is
+   left in the node as it is, neither asked nor read. *)
+VerificationTest[
+    With[{node = Inactive[TensorProduct][$gridM, $n], contraction = Inactive[TensorContract]},
+        Block[{$outsideLog = {}, $outsideCalls = {}},
+            {
+                ArrayContract[node, {{1, 3}}] === contraction[node, {{1, 3}}],
+                ArrayMaterialize[contraction[node, {{1, 3}}]] === Unevaluated[ArrayMaterialize[contraction[node, {{1, 3}}]]],
+                $outsideLog,
+                $outsideCalls
+            }
+        ]
+    ],
+    {True, True, {}, {}},
+    {ArrayContract::dims, ArrayContract::dims},
+    TestID -> "outside-contraction-of-levels-of-different-dimensions"
 ]
 
 

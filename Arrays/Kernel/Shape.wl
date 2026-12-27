@@ -12,6 +12,12 @@ PackageExport[ArrayAllZeroQ]
 PackageScope[squareMatrixQ]
 PackageScope[setDimensions]
 PackageScope[permutationLevels]
+PackageScope[innerLevelsQ]
+PackageScope[oneElementQ]
+PackageScope[oneElementDimensionsQ]
+PackageScope[oneElement]
+PackageScope[permutedLevels]
+PackageScope[permutationQ]
 
 (* ArraySymbolicQ in Classification.wl decides symbolic-tier membership by
    whether a symbol has registered dimensions, so this probe is shared. *)
@@ -164,6 +170,39 @@ ArrayDimensions[a_List] := With[{dims = Dimensions[a]},
         Quiet[Check[Replace[TensorDimensions[a], Except[_List] :> {}], {}]]
     ]
 ]
+
+(* Whether the elements of a list bring levels of their own, which the functions of
+   the kernel that work on the list do not see.  An array of numbers has none. *)
+
+innerLevelsQ[a_List] := ! Developer`PackedArrayQ[a] && ! ArrayQ[a, _, NumberQ] && ArrayRank[a] > ArrayDepth[a]
+
+innerLevelsQ[_] := False
+
+(* === one element in three levels or more ===
+
+   Nothing moves in such an array, so a permutation of its levels is the array as it
+   stands and a contraction is its element.  Neither is left to the kernel, which does
+   not always survive it.  In a session that also computes with other small arrays it
+   ends with "No more memory available", at no size of its own, over Transpose or
+   TensorTranspose of a packed one or of a NumericArray, and over a TensorContract that
+   transposes one. *)
+
+oneElementQ[a : _List | _NumericArray | _QuantityArray] := Length[a] === 1 && oneElementDimensionsQ[Dimensions[a]]
+
+oneElementQ[_] := False
+
+oneElementDimensionsQ[dims_] := Length[dims] > 2 && Times @@ dims === 1
+
+(* the element in the given number of levels *)
+oneElement[a_, 0] := First[Flatten[a]]
+
+oneElement[a_, rank_] := ArrayReshape[a, ConstantArray[1, rank]]
+
+(* Transpose for a permutation given as the list of all the levels *)
+permutedLevels[a_, perm_] := If[oneElementQ[a], a, Transpose[a, perm]]
+
+(* whether perm, in any of its spellings, permutes that many levels *)
+permutationQ[perm_, rank_] := With[{levels = permutationLevels[perm, rank]}, ListQ[levels] && Sort[levels] === Range[rank]]
 
 (* TensorDimensions does not handle NumericArray *)
 ArrayDimensions[a_NumericArray] := Dimensions[a]

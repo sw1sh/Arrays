@@ -95,6 +95,101 @@ VerificationTest[
     TestID -> "reshape-sparse-to-no-elements"
 ]
 
+(* ArrayReshape gives an array of two or more levels in which it stores nothing the
+   background 0, whatever the background was. *)
+VerificationTest[
+    With[{a = SparseArray[{}, {4}, -1], stored = SparseArray[{{3, 1} -> 9}, {3, 2}, -1]},
+        {
+            Map[{Head[#], Normal[#]} &, {
+                ReshapeArray[a, {2, 2}],
+                ReshapeArray[a, {4}],
+                ReshapeArray[stored, {2, 2}],
+                ReshapeArray[stored, {2, 3}],
+                ReshapeArray[SparseArray[{}, {4}], {2, 2}],
+                ArrayMaterialize[Inactive[ArrayReshape][Inactive[Transpose][SparseArray[{}, {2, 2}, -1], {2, 1}], {4, 1}]],
+                ArrayIndexTransform["(a b) -> a b", a, {"a" -> 2}]
+            }],
+            Normal[ReshapeArray[a, {3, 2}, 7]],
+            Normal[ReshapeArray[SparseArray[{}, {2, 2}, -1], {3, 2}]],
+            ArrayIndexReduce["min", "a -> ", a],
+            Normal[ArrayReplaceAll[ReshapeArray[Function[u, SparseArray[{}, {4}, -1]], {2, 2}], u -> 0]]
+        }
+    ],
+    {
+        {
+            {SparseArray, {{-1, -1}, {-1, -1}}},
+            {SparseArray, {-1, -1, -1, -1}},
+            {SparseArray, {{-1, -1}, {-1, -1}}},
+            {SparseArray, {{-1, -1, -1}, {-1, 9, -1}}},
+            {SparseArray, {{0, 0}, {0, 0}}},
+            {SparseArray, {{-1}, {-1}, {-1}, {-1}}},
+            {SparseArray, {{-1, -1}, {-1, -1}}}
+        },
+        {{-1, -1}, {-1, -1}, {7, 7}},
+        {{-1, -1}, {-1, -1}, {0, 0}},
+        -1,
+        {{-1, -1}, {-1, -1}}
+    },
+    TestID -> "reshape-sparse-keeps-the-background"
+]
+
+(* A list of symbolic arrays has more elements than the list itself, so its shape is
+   changed when they are known. *)
+VerificationTest[
+    With[{rows = {VectorSymbol["u", 2], VectorSymbol["v", 2]}, values = {VectorSymbol["u", 2] -> {5, 6}, VectorSymbol["v", 2] -> {7, 8}}},
+        Map[
+            With[{waiting = #[rows]}, {MatchQ[waiting, (ReshapeArray | PadArray | ArrayVector)[rows, ___]], waiting /. values}] &,
+            {ReshapeArray[#, {4}] &, ReshapeArray[#, {3, 2}, 1] &, PadArray[#, 1] &, PadArray[#, 1, 9] &, ArrayVector}
+        ]
+    ],
+    {
+        {True, {5, 6, 7, 8}}, {True, {{5, 6}, {7, 8}, {1, 1}}}, {True, {{0, 0, 0, 0}, {0, 5, 6, 0}, {0, 7, 8, 0}, {0, 0, 0, 0}}},
+        {True, {{9, 9, 9, 9}, {9, 5, 6, 9}, {9, 7, 8, 9}, {9, 9, 9, 9}}}, {True, {5, 6, 7, 8}}
+    },
+    TestID -> "reshape-a-list-of-symbolic-arrays"
+]
+
+(* A reshape among the operands of a product is an array of its dimensions there,
+   and no scalar to take out of the product. *)
+VerificationTest[
+    With[{sparse = SparseArray[{2 -> 5}, {4}], shifted = SparseArray[{}, {4}, -1], list = {1, 2, 3, 4}, v = {1, 2}},
+        With[{product = Inactive[TensorProduct][v, Inactive[ArrayReshape][#, {2, 2}]] &},
+            Map[Normal, {
+                Map[ArrayMaterialize[product[#]] &, {sparse, shifted, list}],
+                Map[ArrayMaterialize[Inactive[TensorContract][product[#], {{1, 2}}]] &, {sparse, shifted, list}],
+                Map[ArrayMaterialize[Inactive[TensorProduct][3, Inactive[ArrayReshape][#, {2, 2}]]] &, {sparse, shifted, list}],
+                ArrayMaterialize[Inactive[ArrayReshape][Inactive[TensorProduct][v, Inactive[ArrayReshape][shifted, {2, 2}]], {8}]],
+                ArrayMaterialize[ArrayReplaceAll[product[ArraySymbol["a", {4}]], ArraySymbol["a", {4}] -> sparse]],
+                Map[
+                    ArrayMaterialize[ArrayIndexContract[First[#], {Last[#]}, {"d" -> 2}, "Inactive" -> True]] &,
+                    {"a c 1 -> (c d)" -> {{{-3}, {-1}}, {{1}, {-3}}}, "1 c -> c d" -> {{5, 7}}, "1 c -> c d" -> SparseArray[{{5, 7}}]}
+                ]
+            }, {0, 2}]
+        ]
+    ],
+    With[{matrices = {{{0, 5}, {0, 0}}, {{-1, -1}, {-1, -1}}, {{1, 2}, {3, 4}}}, v = {1, 2}},
+        {
+            Map[TensorProduct[v, #] &, matrices],
+            Map[v . # &, matrices],
+            3 matrices,
+            Flatten[TensorProduct[v, matrices[[2]]]],
+            TensorProduct[v, matrices[[1]]],
+            {{-2, -2, -4, -4}, {{5, 5}, {7, 7}}, {{5, 5}, {7, 7}}}
+        }
+    ],
+    TestID -> "reshape-among-the-operands-of-a-product"
+]
+
+(* The value of a lazy container is reshaped and padded as the array it is. *)
+VerificationTest[
+    {
+        ReshapeArray[Function[u, SparseArray[{1 -> u}, {4}]], {0}],
+        ArrayDimensions[PadArray[Function[u, SparseArray[{1 -> u}, {4}]], 1, "ReflectedNegation"]]
+    },
+    {Function[u, {}], {6}},
+    TestID -> "reshape-and-pad-the-value-of-a-lazy-container"
+]
+
 (* A string names a rule for the padding.  Any other padding of a QuantityArray
    is a quantity, or a number in its units. *)
 VerificationTest[

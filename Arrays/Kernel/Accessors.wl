@@ -22,7 +22,7 @@ ArrayExplicitPositions::usage = "ArrayExplicitPositions[a] gives the positions o
 
 ArrayExplicitLength::usage = "ArrayExplicitLength[a] gives the number of explicitly stored values of a SparseArray, or of nonzero values of any other explicit array container via an on-demand SparseArray wrap; lazy and symbolic containers give Missing[\"NotExplicit\"]."
 
-ArrayMaterialize::usage = "ArrayMaterialize[a] gives an explicit array of scalar expressions for any array container: Normal for explicit containers, with wrapper-specific routes: QuantityMagnitude for a QuantityArray, per-column Normal for a named Tabular, Normal of the \"Values\" column for an EventSeries, and an immediate packed snapshot of the elements for a DataStructure store, whose handles otherwise alias each other; a container of another package gives what the package defines, or its Normal where that is what the package defines; a lazy container expands per scalar where its head has a per-scalar form (reinterpolation for an InterpolatingFunction, run by run across a grid that repeats an abscissa where the solution jumps and joined left-continuously as the interpolant joins them, per-position branch threading for a Piecewise, an array of scalar Functions for a Function) and through Indexed where it has none, as for a ParametricFunction; a deferred structural tree, whose leaves are all explicit, is activated; the leafless symbolic containers give the input itself."
+ArrayMaterialize::usage = "ArrayMaterialize[a] gives an explicit array of scalar expressions for any array container: Normal for explicit containers, with wrapper-specific routes: QuantityMagnitude for a QuantityArray, per-column Normal for a named Tabular, Normal of the \"Values\" column for an EventSeries, and an immediate packed snapshot of the elements for a DataStructure store, whose handles otherwise alias each other; a container of another package gives what the package defines, or its Normal where that is what the package defines; a lazy container expands per scalar where its head has a per-scalar form (reinterpolation for an InterpolatingFunction, run by run across a grid that repeats an abscissa where the solution jumps and joined left-continuously as the interpolant joins them, per-position branch threading for a Piecewise, an array of scalar Functions for a Function) and through Indexed where it has none, as for a ParametricFunction; a deferred structural tree, whose leaves are all explicit, is activated, its contractions first, and is left unevaluated where a contraction in it does not fit its operands; the leafless symbolic containers give the input itself."
 
 ArrayMaterialize::nodata = "`1` satisfies ArrayExplicitQ and has no array to give: a container defined outside Wolfram/Arrays needs a definition of ArrayMaterialize or of Normal for its head that gives the elements as an array."
 
@@ -208,12 +208,21 @@ ArrayMaterialize[a_ ? lazyContainerQ] := lazyMaterialize[a]
    scalar 0.  Scaling is what a rank-0 factor of a tensor product means, and
    Times threads over an array, so the repair is to take the scalars out and
    multiply them back in. *)
-ArrayMaterialize[a_ ? deferredTreeQ] := With[{tree = unwrapArrayObjects[a]},
-    deferredActivate @ If[ foreignTreeQ[tree],
-        foreignTreeValue[tree],
-        Activate[deferredDeltaContractions[tree], ArrayContract | TensorContract]
-    ]
+ArrayMaterialize[a_ ? deferredTreeQ] := With[{value = deferredValue[unwrapArrayObjects[a]]},
+    value /; value =!= Missing["NotContracted"]
 ]
+
+deferredValue[tree_] := Catch[
+    deferredActivate[If[foreignTreeQ[tree], foreignTreeValue[tree], deferredContractions[tree]]],
+    contractionValue
+]
+
+(* A contraction that comes back as a contraction is one that was declined, and the
+   whole tree is left with it: activated, it would have the product under it built to
+   be declined once more. *)
+contractionValue[HoldPattern[IgnoringInactive[(ArrayContract | TensorContract)[_, _]]]] := Throw[Missing["NotContracted"], contractionValue]
+
+contractionValue[value_] := value
 
 (* A leaf that is explicit and not ArrayQ - a NumericArray, a GPUArray, a table, a
    container of another package - is an array to this paclet and not to the
@@ -258,9 +267,9 @@ foreignTreeValue[a_ ? outsideContainerQ] := Replace[containerData[a], {_Missing 
 
 foreignTreeValue[a_] := If[foreignTreeQ[a], ArrayMaterialize[a], a]
 
-foreignContraction[Inactive[TensorProduct][args__], c_] := ArrayContract[Inactive[TensorProduct] @@ Map[foreignOperand, {args}], c]
+foreignContraction[Inactive[TensorProduct][args__], c_] := contractionValue[ArrayContract[Inactive[TensorProduct] @@ Map[foreignOperand, {args}], c]]
 
-foreignContraction[t_, c_] := ArrayContract[foreignOperand[t], c]
+foreignContraction[t_, c_] := contractionValue[ArrayContract[foreignOperand[t], c]]
 
 foreignOperand[node : HoldPattern[IgnoringInactive[(ArrayContract | TensorContract)[t_, c_]]]] /; structuralNodeQ[node] && ArrayRank[node] > 0 :=
     foreignContraction[t, c]
@@ -271,28 +280,37 @@ foreignOperand[a_] := a
 
 (* A deferred tree as an operand of a contraction: computed, and left in the
    container that contracts for itself where the tree ends in a contraction. *)
-deferredOperand[a_] := With[{tree = unwrapArrayObjects[a]}, If[foreignTreeQ[tree], foreignOperand[tree], ArrayMaterialize[tree]]]
+deferredOperand[a_] := With[{tree = unwrapArrayObjects[a]},
+    If[foreignTreeQ[tree], Catch[foreignOperand[tree], contractionValue], deferredValue[tree]]
+]
 
-(* A contraction over a product that holds a DELTA among its operands, or whose
-   groups are not all pairs, is activated as ArrayContract rather than as
-   TensorContract.  TensorContract reads a delta as a scalar factor of the
-   product and declines a one-slot sum and a hyperedge; ArrayContract takes all
-   three, contracting a delta by identifying the indices it ties, which is also
-   what keeps a delta over large indices from being expanded.  The walk goes
-   through every node of the classification's vocabulary, active or inactive -
-   an index plan leaves the contraction under an active Transpose - and through
-   nothing else, for the scale-out's reason below: a leaf is data, and
-   traversing a packed array element by element would be both slow and
-   destructive. *)
+(* The first pass: the contractions of the tree, from the leaves up, so that a
+   node has its operands computed and nodeContraction (Structural.wl) sees which
+   contraction takes them.  The walk goes through every node of the
+   classification's vocabulary, active or inactive - an index plan leaves the
+   contraction under an active Transpose - and through nothing else, for the
+   scale-out's reason below: a leaf is data, and traversing a packed array element
+   by element would be both slow and destructive. *)
 
-deferredDeltaContractions[Inactive[TensorContract][Inactive[TensorProduct][args___], c_]] /;
-        AnyTrue[{args}, deltaOperandQ] || ! MatchQ[c, {{_, _} ...}] :=
-    Inactive[ArrayContract][Inactive[TensorProduct] @@ Map[deferredDeltaContractions, {args}], c]
+deferredContractions[Inactive[TensorContract][t_, c_]] := contractionValue[nodeContraction[contractionOperand[deferredContractions[t]], c]]
 
-deferredDeltaContractions[node_] /; ListQ[structuralNodeOperands[node]] :=
-    Head[node] @@ Map[deferredDeltaContractions, List @@ node]
+deferredContractions[Inactive[ArrayContract][t_, c_]] := contractionValue[ArrayContract[contractionOperand[deferredContractions[t]], c]]
 
-deferredDeltaContractions[leaf_] := leaf
+deferredContractions[HoldPattern[Transpose[t_, perm___]]] := transposeNode[Transpose, deferredContractions[t], perm]
+
+deferredContractions[node_] /; ListQ[structuralNodeOperands[node]] :=
+    Head[node] @@ Map[deferredContractions, List @@ node]
+
+deferredContractions[leaf_] := leaf
+
+(* The operands of a contraction are arrays before it is asked for.  TensorContract
+   does not look into a node that is to give one, and a contraction left standing
+   over a Transpose would be activated together with the product under it. *)
+contractionOperand[Inactive[TensorProduct][operands___]] := Inactive[TensorProduct] @@ Map[contractionOperand, {operands}]
+
+contractionOperand[node_ ? deferredScaleNodeQ] := deferredActivate[node]
+
+contractionOperand[a_] := a
 
 (* The second pass and the repair between them, factored out because
    ArrayContract reaches a residual product of its own: it calls TensorContract
@@ -314,7 +332,9 @@ ArrayMaterialize[a_ ? ArraySymbolicQ] := a
    data is not a node of the tree, and rebuilding one would traverse whatever it
    holds.  Rebuilding a leaf is not merely pointless, it is destructive - a
    traversal of a packed array or a SparseArray hands back an ordinary nested
-   list - so the leaf clause returns the leaf itself, untouched.
+   list - so the leaf clause returns the leaf itself.  Only the inactive deltas a list
+   may hold are made active, for the kernel does not survive meeting them (activeDeltas
+   in Structural.wl).
 
    An ACTIVE node is a node as well, and the product under it has the same
    scalars to take out: an index plan leaves a product under a Transpose, and
@@ -322,12 +342,11 @@ ArrayMaterialize[a_ ? ArraySymbolicQ] := a
    contraction are not in the order of its components.
 
    Arguments are scaled before the node above them, so a nested product is
-   already repaired when the product containing it is examined.  A node that
-   mixes no ranks is left exactly as it stands: an all-scalar product IS a
-   product of scalars, and one with no scalar factor has nothing to take out, so
-   the rewrite costs a shape lookup per factor and changes nothing else.  Where
-   it does fire, activating the remaining product is the very work the outer
-   pass would have done. *)
+   already repaired when the product containing it is examined.  Scalars multiply
+   by Times, since TensorProduct does not know the rank of a symbolic one.  A node
+   that mixes no ranks has nothing to take out, so the rewrite costs a shape
+   lookup per factor and changes nothing else.  Where it does fire, activating
+   the remaining product is the very work the outer pass would have done. *)
 
 deferredScaleNodeQ[_List | _SparseArray] := False
 
@@ -335,12 +354,28 @@ deferredScaleNodeQ[Inactive[h_][___]] := MatchQ[h, $inactiveNodeHeads]
 
 deferredScaleNodeQ[node_] := structuralNodeQ[node] || MatchQ[node, HoldPattern[TensorTranspose[_, _]]]
 
+(* ReshapeArray takes the reshapes of a SparseArray that ArrayReshape does not. *)
+deferredScaleOut[HoldPattern[IgnoringInactive[ArrayReshape[t_, dims_, pad___]]]] := With[{operand = deferredActivate[t]},
+    If[MatchQ[operand, _SparseArray], ReshapeArray, Inactive[ArrayReshape]][operand, dims, pad]
+]
+
+deferredScaleOut[HoldPattern[(h : Transpose | TensorTranspose | Inactive[Transpose])[t_, perm___]]] := transposeNode[h, deferredScaleOut[t], perm]
+
 deferredScaleOut[node_ ? deferredScaleNodeQ] :=
     With[{scaled = Head[node] @@ Map[deferredScaleOut, List @@ node]},
         If[MatchQ[scaled, Inactive[TensorProduct][__]], deferredScaleProduct[scaled], scaled]
     ]
 
-deferredScaleOut[leaf_] := leaf
+(* A delta that no contraction has taken is its array. *)
+deferredScaleOut[d_ ? deltaOperandQ] := ArrayMaterialize[activeDelta[d]]
+
+deferredScaleOut[leaf_] := If[Developer`PackedArrayQ[leaf] || NumberQ[leaf], leaf, activeDeltas[leaf]]
+
+(* A transpose over its operand.  Of one element it is the operand, which is not left
+   to the kernel (oneElementQ in Shape.wl). *)
+transposeNode[h_, t_, perm___] := With[{dims = ArrayDimensions[t]},
+    If[oneElementDimensionsQ[dims] && permutationQ[First[{perm}, {2, 1}], Length[dims]], t, h[t, perm]]
+]
 
 deferredScaleProduct[Inactive[TensorProduct][args__]] :=
     With[
@@ -348,10 +383,10 @@ deferredScaleProduct[Inactive[TensorProduct][args__]] :=
             scalars = Select[{args}, ArrayDimensions[#] === {} &],
             rest = Select[{args}, ArrayDimensions[#] =!= {} &]
         },
-        If[ scalars === {} || rest === {},
-            Inactive[TensorProduct] @@ deferredProductOperands[{args}],
-            Activate[Inactive[TensorProduct] @@ scalars, $inactiveNodeHeads] *
-                Activate[Inactive[TensorProduct] @@ deferredProductOperands[rest], $inactiveNodeHeads]
+        Which[
+            scalars === {}, Inactive[TensorProduct] @@ deferredProductOperands[{args}],
+            rest === {}, Times @@ scalars,
+            True, Activate[Times @@ scalars, $inactiveNodeHeads] * Activate[Inactive[TensorProduct] @@ deferredProductOperands[rest], $inactiveNodeHeads]
         ]
     ]
 

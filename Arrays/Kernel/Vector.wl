@@ -68,7 +68,7 @@ ArrayVector[a_ ? outsideContainerQ] := With[{dims = ArrayDimensions[a]},
    clause; the remaining wrappers flatten their materialized data. *)
 ArrayVector[a_ ? opaqueWrapperQ] := Flatten[ArrayMaterialize[a]]
 
-ArrayVector[a_ ? arrayDataQ] := Flatten[a]
+ArrayVector[a_ ? arrayDataQ] := Flatten[a] /; ! innerLevelsQ[a]
 
 (* A rank-1 lazy container is already a vector, so it passes through before any
    rebuild is attempted: flattening it could only turn a lazy container into a
@@ -118,8 +118,19 @@ ReshapeArray[a_NumericArray, dims : {___Integer ? NonNegative}, pad : Repeated[_
         numericArrayLike[a, ArrayReshape[Normal[a], dims, pad]]
     ]
 
-(* The kernel exits on ArrayReshape of a SparseArray to the dimensions {0}. *)
+(* ArrayReshape of a SparseArray to the dimensions {0} takes down the kernel, and
+   a result of two or more levels that stores nothing has the background 0
+   whatever the background was. *)
 ReshapeArray[_SparseArray, {0}, Repeated[_, {0, 1}]] := {}
+
+ReshapeArray[a_SparseArray, dims : {___Integer ? NonNegative}, pad : Repeated[_, {0, 1}]] := With[
+    {reshaped = ArrayReshape[a, dims, pad], background = a["Background"]},
+    Which[
+        ! MatchQ[reshaped, _SparseArray] || TrueQ[background == 0] || reshaped["Background"] === background, reshaped,
+        Times @@ dims <= Times @@ Dimensions[a], SparseArray[{}, dims, background],
+        True, SparseArray[ArrayReshape[Normal[a], dims, pad], Automatic, background]
+    ]
+]
 
 (* ArrayReshape reads the padding of a QuantityArray as a quantity, the name of a
    rule for the padding included. *)
@@ -139,15 +150,15 @@ ReshapeArray[a_ ? opaqueWrapperQ, dims : {___Integer ? NonNegative}] := ArrayRes
 
 ReshapeArray[a_ ? opaqueWrapperQ, dims : {___Integer ? NonNegative}, pad_] := ArrayReshape[ArrayMaterialize[a], dims, pad]
 
-ReshapeArray[a_ ? arrayDataQ, dims : {___Integer ? NonNegative}] := ArrayReshape[a, dims]
+ReshapeArray[a_ ? arrayDataQ, dims : {___Integer ? NonNegative}] := ArrayReshape[a, dims] /; ! innerLevelsQ[a]
 
-ReshapeArray[a_ ? arrayDataQ, dims : {___Integer ? NonNegative}, pad_] := ArrayReshape[a, dims, pad]
+ReshapeArray[a_ ? arrayDataQ, dims : {___Integer ? NonNegative}, pad_] := ArrayReshape[a, dims, pad] /; ! innerLevelsQ[a]
 
 ReshapeArray[a_ ? lazyContainerQ, dims : {___Integer ? NonNegative}] :=
-    lazyStructuralOp[ArrayReshape[#, dims] &, a]
+    lazyStructuralOp[ReshapeArray[#, dims] &, a]
 
 ReshapeArray[a_ ? lazyContainerQ, dims : {___Integer ? NonNegative}, pad_] :=
-    lazyStructuralOp[ArrayReshape[#, dims, pad] &, a]
+    lazyStructuralOp[ReshapeArray[#, dims, pad] &, a]
 
 ReshapeArray[a_ ? deferredTreeQ, dims : {___Integer ? NonNegative}] :=
     Inactive[ArrayReshape][a, dims]
@@ -172,9 +183,9 @@ PadArray[a_ ? wrapperExplicitQ, spec_] := ArrayPad[ArrayMaterialize[a], spec]
 
 PadArray[a_ ? wrapperExplicitQ, spec_, padding_] := ArrayPad[ArrayMaterialize[a], spec, padding]
 
-PadArray[a_ ? arrayDataQ, spec_] := ArrayPad[a, spec]
+PadArray[a_ ? arrayDataQ, spec_] := ArrayPad[a, spec] /; ! innerLevelsQ[a]
 
-PadArray[a_ ? arrayDataQ, spec_, padding_] := ArrayPad[a, spec, padding]
+PadArray[a_ ? arrayDataQ, spec_, padding_] := ArrayPad[a, spec, padding] /; ! innerLevelsQ[a]
 
 (* A lazy container pads the way it reshapes: through the head's
    lazy-preserving rebuild where it has one, and through ArrayMaterialize where
@@ -182,6 +193,6 @@ PadArray[a_ ? arrayDataQ, spec_, padding_] := ArrayPad[a, spec, padding]
    all and PadArray came back unevaluated, which reads downstream as "not a
    container" rather than as the padded array. *)
 
-PadArray[a_ ? lazyContainerQ, spec_] := lazyStructuralOp[ArrayPad[#, spec] &, a]
+PadArray[a_ ? lazyContainerQ, spec_] := lazyStructuralOp[PadArray[#, spec] &, a]
 
-PadArray[a_ ? lazyContainerQ, spec_, padding_] := lazyStructuralOp[ArrayPad[#, spec, padding] &, a]
+PadArray[a_ ? lazyContainerQ, spec_, padding_] := lazyStructuralOp[PadArray[#, spec, padding] &, a]

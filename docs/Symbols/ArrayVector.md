@@ -19,6 +19,7 @@ RelatedGuides: [Arrays]
 - A [SparseArray]() of rank above 11 flattens through a raw CSR construction instead; the result is the same rank-1 [SparseArray]().
 - Storage wrappers without a native [Flatten]() ([Tabular](), [Dataset](), [ByteArray](), [EventSeries](), [DataStructure]() stores) flatten their [ArrayMaterialize]() data.
 - A lazy array-valued [InterpolatingFunction](), bare or applied, of rank 1 is returned as-is; at higher rank the value grid is flattened and reinterpolated, so the container stays lazy: an application gives another application, and the bare function gives another unapplied [InterpolatingFunction]().
+- A symbolic vector is returned as-is. Symbolic containers of higher rank, and lists of symbolic containers, are not flattened; [ArrayVector]() stays unevaluated on them.
 - Scalar numeric input passes through unchanged, so [ArrayVector]() can be applied uniformly to rank-0 data.
 
 ## Basic Examples

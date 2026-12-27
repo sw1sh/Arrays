@@ -22,6 +22,7 @@ RelatedGuides: [Arrays]
 - A [ParametricFunction]() application has no shape property, so its shape comes from one probe solve at a random parameter point, cached per object; later queries read the cache.
 - The shape of an unapplied [Function]() comes from an [ArrayDeclareShape]() declaration where there is one, and otherwise from a formal-symbol probe and then a numeric probe, both of which evaluate the body of the [Function]().
 - Symbolic containers give their declared dimensions: the second argument of [VectorSymbol](), [MatrixSymbol]() or [ArraySymbol](), or the dimensions registered for an atomic symbol in `$Assumptions` via [Vectors](), [Matrices]() or [Arrays]() domains.
+- A list of symbolic containers has the levels of its elements too, so a list of two vectors of length 3 is a 2 by 3 array. [ArrayContract]() counts its slots that way, and leaves the contraction to be computed when the elements are known.
 - [ArrayDimensions]() recurses structurally through the nodes of a structural tree: <code>[Transpose]()[*t*, *perm*]</code> permutes (or rotates, for an integer, or swaps, for a two-way rule) the dimensions of *t*; <code>[Plus]()</code> keeps the common leading dimensions of its terms; <code>[Inactive]()[[TensorProduct]()]</code> concatenates dimensions; [TensorContract]() and [ArrayContract]() delete the contracted pairs; [Dot]() contracts the last level of each operand with the first of the next; [ArrayDot]() drops the levels its count or its index pairs contract; [ArrayReshape]() states its result shape outright; <code>[Inactive]()[[D]()][*t*, {*params*, *n*}]</code> appends *n* copies of the parameter count.
 - Every node is matched in both its active and its inactive spelling, so the two forms a lowered tensor-network contraction carries report the same shape.
 - A symbolic size, such as the *n* of <code>[VectorSymbol]()["v", *n*]</code>, passes through every node as it does through a leaf. A node whose index arithmetic yields anything other than a list of sizes, integers or symbolic, gives `{}`.
@@ -222,6 +223,16 @@ ArrayDimensions[VectorSymbol["v", n]]
 ```
 
 <!-- => {n} -->
+
+---
+
+A list of symbolic vectors is a matrix, and its rows are the vectors:
+
+```wl
+ArrayDimensions[{VectorSymbol["u", 3], VectorSymbol["v", 3]}]
+```
+
+<!-- => {2, 3} -->
 
 ### Structural recursion
 

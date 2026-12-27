@@ -19,11 +19,13 @@ RelatedTutorials: [ExtendingContainers]
 ## Details & Options
 
 - *pairs* is a list of slot groups <code>{{$s_1$, $t_1$}, ...}</code>, as in [TensorContract](). A group of two slots is an ordinary contraction, a group of one slot sums that slot, and a group of three or more is a generalized trace over the slots it names. Over the operands of a node such a group is contracted as one index the operands share, and their outer product is not built.
-- Every slot names a level the operands have, and names it once. A specification that does not is left as an inactive [TensorContract]() node, without the tensor product being built.
+- Every slot names a level the operands have, and names it once, and the levels of a group have the same dimension. A specification that does not fit the operands gives a message, `ArrayContract::dims` where the dimensions differ, and the contraction is left unevaluated as a [TensorContract]() node, without the tensor product being built. Only known dimensions are compared: a symbolic extent fits any other.
 - A [List]() argument is one array, whose own levels the *pairs* number: contracting the two levels of a plain nested-list matrix is its trace, matching its [SparseArray]() form. The equivalence holds for a [List]() whose elements are not themselves array containers; a list that holds one is read as an operand set given in place of a node and is declined.
 - An operand set is spelled as an inactive [TensorProduct](), over whose concatenated operand levels the *pairs* run. A list that holds an array container and is not a list of plain [List]()s is such a set given in place of a node, and gives an `ArrayContract::operands` message and stays unevaluated. A declined call is not an array container: it has no tier and no dimensions, no accessor answers for it, and [Normal]() of it is the call itself, its operands unconverted.
 - The operands of a node are contracted against each other and the tensor product is never built, which is what keeps the containers: an all-[SparseArray]() set gives a [SparseArray](), packed operands give a packed array, exact operands stay exact, and a [QuantityArray]() set gives a [QuantityArray]() carrying the product of the units.
-- A contraction over a [SparseArray]() whose background is not zero, and one over two structured atoms such as [SymmetrizedArray](), is dense, that being what contracting the operands pairwise gives. A single structured operand keeps its structure, [TensorContract]() preserving [SymmetrizedArray]() structure natively.
+- A contraction over a [SparseArray]() whose background is not zero, and one over two structured atoms such as [SymmetrizedArray](), is dense, that being what contracting the operands pairwise gives. A single structured operand contracted in pairs keeps its structure, [TensorContract]() preserving [SymmetrizedArray]() structure natively; a group that is not a pair is contracted over its elements.
+- A group that lies within one [SparseArray]() or structured operand of a node is contracted on that operand first, before the operands are contracted against each other.
+- [TensorContract]() can terminate the kernel where it comes to an array of a single element in three levels or more and transposes it. A contraction that comes to one is arranged so that no such array is transposed, with the same result.
 - A node of ONE operand has no product to keep that operand out of, so it is contracted bare and gives what contracting the container itself gives.
 - A [SymbolicDeltaProductArray](), a [SymbolicIdentityArray]() and a [SymbolicOnesArray](), bare or in a node whose other operands are explicit arrays and scalars, are contracted by identifying the indices they tie together and are never expanded. Deltas alone give a delta, values that land on a diagonal of the output give a [SparseArray](), and otherwise the result is the contraction of the remaining operands.
 - An index a delta ties across two operands while keeping a leg of its own is a batch index of the pair, which is multiplied block by block rather than through the tensor product of the two, at the cost of the result. A delta whose groups tie levels of different dimensions contracts through its dense form.
@@ -31,7 +33,7 @@ RelatedTutorials: [ExtendingContainers]
 - The container of a delta contraction is the one the kernel's arithmetic gives: an all-[SparseArray]() set gives a [SparseArray](), and a set mixing sparse and dense operands gives a [SparseArray]() where nothing is summed between them, as [Times]() does, and a dense array where something is, as [Dot]() does. A [QuantityArray]() with a unit per column contracts as the array of its elements, each carrying its own unit.
 - A delta beside a lazy operand is kept rather than expanded, the lazy operand's rebuild handing the delta route its value, and beside a symbolic operand it stays in the inert node.
 - The result is a container of the tier [ArrayUnify]() joins the operands to. Explicit operands contract through the node, which evaluates immediately: contracting the two levels of a matrix gives its trace.
-- An operand set carrying a symbolic container gives an inert [TensorContract]() node, and [ArrayDimensions]() reads the contracted shape off that node without materializing it. A node holding a delta, or a group that is not a pair, is written <code>[Inactive]()[[TensorContract]()]</code>, since the active [TensorContract]() contracts by its own rule as soon as its symbols have values, and that rule reads a delta as a scalar and declines a one-slot sum and a generalized trace; [ArrayMaterialize]() contracts such a node once its symbols have values.
+- An operand set carrying a symbolic container gives an inert [TensorContract]() node, and [ArrayDimensions]() reads the contracted shape off that node without materializing it. A node holding a delta, a [QuantityArray](), a list of symbolic containers, a group that is not a pair, or a group within a [SparseArray]() or structured operand, is written <code>[Inactive]()[[TensorContract]()]</code>, since the active [TensorContract]() contracts by its own rule as soon as its symbols have values, and that rule reads a delta as a scalar, declines a one-slot sum and a generalized trace, and does not take every trace of such an operand; [ArrayMaterialize]() contracts such a node once its symbols have values.
 - A bare scalar among explicit operands is a factor of the contraction and is multiplied in after it, which keeps a packed result packed; among symbolic operands it stays in the node.
 - An operand set carrying exactly one lazy container and no symbolic one is contracted against the value grid, the branch values or the body of that operand and stays lazy where its head supplies a lazy-preserving rebuild.
 - An operand set carrying several lazy containers, and a contraction that leaves no array at all, have no lazy form between them: every lazy operand is expanded per scalar and the contraction is explicit, giving an array, or for a full contraction a scalar, of expressions that substitute to the contracted values.
@@ -83,7 +85,7 @@ ArrayContract[{{1, 2}, {3, 4}}, {{1, 2}}]
 
 ---
 
-A symbolic container stays in inactive [TensorContract]() form:
+A symbolic container stays in unevaluated [TensorContract]() form:
 
 ```wl
 contraction = ArrayContract[ArraySymbol["S", {2, 3, 2}], {{1, 3}}]
@@ -281,7 +283,7 @@ ArrayTier[rotated]
 
 ### Symbolic containers
 
-An operand set mixing an explicit container with a symbolic one gives an inactive [TensorContract]() node, with the pairs indexing the concatenated levels:
+An operand set mixing an explicit container with a symbolic one gives an unevaluated [TensorContract]() node, with the pairs indexing the concatenated levels:
 
 ```wl
 ArrayContract[Inactive[TensorProduct][SparseArray[{{1, 0}, {0, 1}}], VectorSymbol["u", 2]], {{1, 3}}]
@@ -384,6 +386,24 @@ Developer`PackedArrayQ[First[Inactive[TensorProduct][Developer`ToPackedArray[{1.
 ```
 
 <!-- => True -->
+
+---
+
+Levels of different dimensions do not contract together. The contraction is left as an inactive node:
+
+```wl
+ArrayContract[Inactive[TensorProduct][{{1, 2, 3}, {4, 5, 6}}, {1, 1}], {{2, 3}}]
+```
+
+<!-- => ArrayContract::dims message, then Inactive[TensorContract][Inactive[TensorProduct][{{1, 2, 3}, {4, 5, 6}}, {1, 1}], {{2, 3}}] -->
+
+The first level of the matrix has the dimension of the vector:
+
+```wl
+ArrayContract[Inactive[TensorProduct][{{1, 2, 3}, {4, 5, 6}}, {1, 1}], {{1, 3}}]
+```
+
+<!-- => {5, 7, 9} -->
 
 ---
 
